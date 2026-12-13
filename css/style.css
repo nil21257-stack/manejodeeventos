@@ -516,7 +516,7 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
   .print-table li.arrived::after{content:' ✓ llegó';color:#2a7a3b;font-size:11px;}
 }
 
-.sync-dot{width:10px;height:10px;border-radius:50%;display:inline-block;align-self:center;margin-right:4px;background:#7a8a80;box-shadow:0 0 0 2px rgba(255,255,255,.08)}
+.sync-btn{position:relative}.sync-dot{position:absolute;top:1px;right:1px;width:11px;height:11px;border-radius:50%;border:2px solid var(--ink);background:#7a8a80;}
 .sync-dot.ok{background:#4cc27a}.sync-dot.syncing{background:#e0b84c;animation:pulse 1s infinite}
 .sync-dot.error{background:#e06060}.sync-dot.offline{background:#7a8a80}
 @keyframes pulse{50%{opacity:.35}}

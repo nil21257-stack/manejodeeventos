@@ -864,7 +864,6 @@
     $('#settingsEmailjsPublicKey').value = DB.event.emailjsPublicKey || '';
     renderInvitationBox();
     renderEventsList();
-    renderSyncUI();
     $('#modalSettings').classList.remove('hidden');
   });
   $('#btnCancelSettings').addEventListener('click', () => $('#modalSettings').classList.add('hidden'));
@@ -1386,6 +1385,8 @@
       $('#syncStatusText').textContent = (labels[Sync.state] || '') + when + (n ? ` · ${n} cambio(s) por subir` : '');
     }
   }
+  $('#btnSync').addEventListener('click', () => { renderSyncUI(); $('#modalSync').classList.remove('hidden'); });
+  $('#btnCloseSync').addEventListener('click', () => $('#modalSync').classList.add('hidden'));
   Sync.onState = renderSyncUI;
   Sync.onApplied = () => { renderAll(); if (!$('#modalSettings').classList.contains('hidden')) renderEventsList(); };
   async function copyText(t) {
@@ -1407,7 +1408,7 @@
   $('#btnSyncJoin').addEventListener('click', () => {
     try { Sync.join($('#syncJoinCode').value); }
     catch (e) { toast(e.message); return; }
-    $('#modalSettings').classList.add('hidden');
+    $('#modalSync').classList.add('hidden');
     renderAll();
     toast('Unido al evento compartido — descargando datos…');
   });
