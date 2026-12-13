@@ -121,17 +121,68 @@ const Importers = {
       const page = await pdf.getPage(p);
       const content = await page.getTextContent();
       // Agrupa items por posición vertical (misma línea aprox.)
-      const byY = {};
-      content.items.forEach(item => {
-        const y = Math.round(item.transform[5]);
-        if (!byY[y]) byY[y] = [];
-        byY[y].push(item.str);
+      // Agrupa por línea (tolerancia vertical), ordena por X y separa columnas con TAB
+      const items = content.items.filter(it => it.str && it.str.trim() !== '' )
+        .map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0 }));
+      items.sort((a, b) => b.y - a.y || a.x - b.x);
+      const rowsY = [];
+      items.forEach(it => {
+        const r = rowsY.find(r => Math.abs(r.y - it.y) <= 3);
+        if (r) r.items.push(it); else rowsY.push({ y: it.y, items: [it] });
       });
-      const ys = Object.keys(byY).map(Number).sort((a, b) => b - a);
-      ys.forEach(y => {
-        const line = byY[y].join(' ').replace(/\s+/g, ' ').trim();
-        if (line) lines.push(line);
+      rowsY.sort((a, b) => b.y - a.y);
+      // Cada fila -> celdas (segmentos separados por huecos grandes)
+      const cellRows = rowsY.map(r => {
+        r.items.sort((a, b) => a.x - b.x);
+        const cells = [];
+        let cur = null, prevEnd = null;
+        r.items.forEach(it => {
+          if (cur && it.x - prevEnd <= 14) {
+            cur.text += (it.x - prevEnd > 0.5 ? ' ' : '') + it.s.trim();
+          } else {
+            cur = { x: it.x, y: r.y, text: it.s.trim() };
+            cells.push(cur);
+          }
+          prevEnd = it.x + it.w;
+        });
+        cells.forEach(c => { c.text = c.text.replace(/\s+/g, ' ').trim(); });
+        return cells;
       });
+      const isHeader = c => /^(mesa|fila|tabla)\s*(n[°º.o]*\s*)?\w+\s*[:\-–]?\s*(\(.*\))?$/i.test(c.text);
+      const headers = [];
+      cellRows.forEach(cells => cells.forEach(c => { if (isHeader(c)) headers.push(c); }));
+      if (headers.length >= 2) {
+        // Diseño por bloques/columnas: cada nombre pertenece al encabezado "Mesa N" que tiene encima
+        const pre = [];
+        headers.forEach(h => { h.members = []; });
+        cellRows.forEach(cells => cells.forEach(c => {
+          if (isHeader(c)) return;
+          let best = null;
+          headers.forEach(h => {
+            if (h.y >= c.y - 1 && Math.abs(h.x - c.x) <= 10) {
+              if (!best || h.y < best.y) best = h;
+            }
+          });
+          if (!best) {
+            headers.forEach(h => {
+              if (h.y >= c.y - 1 && h.x <= c.x + 10) {
+                if (!best || h.y < best.y || (h.y === best.y && h.x > best.x)) best = h;
+              }
+            });
+          }
+          if (best) best.members.push(c); else pre.push(c);
+        }));
+        headers.sort((a, b) => (Math.abs(a.y - b.y) > 3 ? b.y - a.y : a.x - b.x));
+        headers.forEach(h => {
+          lines.push(h.text);
+          h.members.sort((a, b) => b.y - a.y).forEach(c => lines.push(c.text));
+        });
+      } else {
+        cellRows.forEach(cells => {
+          const line = cells.map(c => c.text).join('\t').trim();
+          if (line) lines.push(line);
+        });
+      }
     }
     return { rawText: lines.join('\n') };
   },
@@ -293,36 +344,79 @@ const Importers = {
   //   "Ana Pérez"  (sin mesa)
   parseFreeText(text) {
     const rows = [];
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    const lines = text.split('\n').map(l => l.replace(/\r/g, '').trim()).filter(Boolean);
+    const HDR = /^(n[°º.]?|no\.?|#|nombres?|invitados?|guests?|names?|mesa|mesas|tabla|fila|asiento|lista( de invitados)?|confirmad[oa]s?|total)$/i;
+    const MESA_WORD = '(?:mesa|tabla|table|fila|row)';
+    const isMesaToken = t => new RegExp('^(?:' + MESA_WORD + '\\s*(?:n[°º.o]*\\s*)?)?[A-Za-z]?\\d{1,3}[A-Za-z]?$', 'i').test(t.trim()) ||
+      new RegExp('^' + MESA_WORD + '\\s+\\S+$', 'i').test(t.trim());
+    const normMesa = t => t.trim().replace(/\s+/g, ' ').replace(/^(mesa|tabla|fila)\b/i, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    let current = '';          // mesa vigente (encabezados de sección)
+    let cols = null;           // mapeo de columnas si hay encabezado tabular
 
-    lines.forEach(line => {
-      // Formato "Mesa X: nombre1, nombre2, nombre3"
-      let m = line.match(/^(mesa|tabla|table)\s*[:\-]?\s*(\S.*?)\s*[:\-]\s*(.+)$/i);
+    lines.forEach(raw => {
+      let line = raw;
+
+      // Encabezado tabular: "Nombre \t Mesa"
+      if (line.includes('\t')) {
+        const cells = line.split('\t').map(c => c.trim()).filter(Boolean);
+        const isHdr = cells.length >= 2 && cells.every(c => HDR.test(c) || /^(n[úu]mero|categor[íi]a|acompa|tel|correo|email|whats|ocupaci|nota|t[íi]tulo|confirm)/i.test(c));
+        if (isHdr) {
+          cols = { nombre: cells.findIndex(c => /nombre|invitado|guest|name/i.test(c)),
+                   mesa: cells.findIndex(c => /mesa|tabla|fila/i.test(c)) };
+          return;
+        }
+      }
+      if (/^(nombres?|invitados?|mesa|n[°º.]?)(\s+(nombres?|invitados?|mesa|tabla|fila|asiento))+$/i.test(line)) return;
+      if (HDR.test(line)) return;
+      if (/^(lista|listado|list of|guest list|invitados\b|plan de mesas|distribuci[oó]n|p[aá]gina\s*\d|page\s*\d)/i.test(line)) return;
+
+      // Encabezado de sección: "Mesa 5", "MESA 5:", "Mesa 5 (8 personas)", "Fila A"
+      let m = line.match(new RegExp('^' + MESA_WORD + '\\s*(?:n[°º.o]*\\s*)?([\\wñÑ.\\-]+)\\s*(?:[:\\-–]\\s*)?(?:\\(.*\\))?\\s*$', 'i'));
+      if (m) { current = normMesa(line.replace(/\s*[:\-–]\s*$/, '').replace(/\s*\(.*\)\s*$/, '')); return; }
+
+      // "Mesa X: nombre1, nombre2, nombre3"
+      m = line.match(new RegExp('^(' + MESA_WORD + ')\\s*(?:n[°º.o]*\\s*)?(\\S+?)\\s*[:\\-–]\\s*(.+)$', 'i'));
       if (m) {
-        const mesa = `${m[1]} ${m[2]}`.replace(/\s+/g, ' ').trim();
-        m[3].split(/,|;/).forEach(n => {
-          const nombre = n.trim();
-          if (nombre) rows.push({ nombre, mesa });
-        });
+        const mesa = normMesa(m[1] + ' ' + m[2]);
+        m[3].split(/,|;/).forEach(n => { const nombre = n.trim(); if (nombre) rows.push({ nombre, mesa }); });
         return;
       }
 
-      // Formato "Nombre, Mesa" / "Nombre - Mesa" / "Nombre\tMesa" / "Nombre | Mesa"
-      m = line.match(/^(.+?)\s*[,\t|]\s*((?:mesa|tabla|table)?\s*[\wñÑáéíóúÁÉÍÓÚ.\-]+)$/i);
-      if (m && /mesa|tabla|table|^\d+$/i.test(m[2])) {
-        rows.push({ nombre: m[1].trim(), mesa: m[2].trim() });
-        return;
-      }
-      m = line.match(/^(.+?)\s+-\s+(.+)$/);
-      if (m) {
-        rows.push({ nombre: m[1].trim(), mesa: m[2].trim() });
-        return;
+      // Quita numeración de lista: "1. Juan", "12) Juan"
+      line = line.replace(/^\d{1,3}\s*[.)]\s+(?=\D)/, '');
+
+      // Tabular con TAB (columnas del PDF)
+      if (line.includes('\t')) {
+        let cells = line.split('\t').map(c => c.trim()).filter(Boolean);
+        // descarta celda de índice puro al inicio ("1", "2"...) si hay otra columna de texto
+        if (cells.length >= 3 && /^\d{1,3}$/.test(cells[0]) && /[A-Za-zñÑ]/.test(cells[1])) cells = cells.slice(1);
+        if (cols && cols.nombre >= 0 && cols.mesa >= 0 && cells.length >= 2) {
+          const full = line.split('\t').map(c => c.trim());
+          const nombre = (full[cols.nombre] || '').trim(), mesa = (full[cols.mesa] || '').trim();
+          if (nombre) { rows.push({ nombre, mesa: mesa || current }); return; }
+        }
+        const mesaIdx = cells.findIndex((c, i) => i > 0 && isMesaToken(c));
+        const mesaIdx0 = mesaIdx < 0 && cells.length >= 2 && isMesaToken(cells[0]) && /[A-Za-zñÑ]{2}/.test(cells[1]) ? 0 : -1;
+        const mi = mesaIdx >= 0 ? mesaIdx : mesaIdx0;
+        if (mi >= 0) {
+          const nombre = cells.filter((_, i) => i !== mi).filter(c => /[A-Za-zñÑ]/.test(c))[0] || '';
+          if (nombre) { rows.push({ nombre, mesa: normMesa(cells[mi]) }); return; }
+        }
+        line = cells.join(' ');
       }
 
-      // Sin mesa detectable: toda la línea es el nombre (si no es puro ruido)
-      if (line.length > 1 && !/^(nombre|invitado|guest|name)s?$/i.test(line)) {
-        rows.push({ nombre: line, mesa: '' });
-      }
+      // "Nombre, Mesa" / "Nombre | Mesa"
+      m = line.match(/^(.+?)\s*[,|]\s*((?:mesa|tabla|table|fila)?\s*[\wñÑáéíóúÁÉÍÓÚ.\-]+)$/i);
+      if (m && isMesaToken(m[2])) { rows.push({ nombre: m[1].trim(), mesa: normMesa(m[2]) }); return; }
+      m = line.match(/^(.+?)\s+[-–]\s+(.+)$/);
+      if (m) { rows.push({ nombre: m[1].trim(), mesa: normMesa(m[2]) }); return; }
+
+      // "Nombre Apellido Mesa 5" o "Nombre Apellido 5" (mesa al final)
+      m = line.match(new RegExp('^(.*?[A-Za-zñÑáéíóúÁÉÍÓÚ.])\\s+(' + MESA_WORD + '\\s*(?:n[°º.o]*\\s*)?[A-Za-z]?\\d{1,3}[A-Za-z]?|\\d{1,3})$', 'i'));
+      if (m && m[1].trim().split(/\s+/).length >= 2) { rows.push({ nombre: m[1].trim(), mesa: normMesa(m[2]) }); return; }
+
+      // Solo nombre (usa la mesa vigente si hay encabezado de sección)
+      if (line.length > 1 && /[A-Za-zñÑáéíóú]/.test(line)) rows.push({ nombre: line, mesa: current });
     });
 
     return rows;
