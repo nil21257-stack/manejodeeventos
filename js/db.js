@@ -81,6 +81,7 @@ const DB = {
     if (!raw) return null;
     const data = JSON.parse(raw);
     data.event = { name: newName || (data.event.name + ' (copia)'), date: data.event.date || '' };
+    delete data.sync;
     const newIdVal = newId('ev');
     localStorage.setItem(dataKey(newIdVal), JSON.stringify(data));
     const reg = this._loadRegistry();
@@ -169,13 +170,63 @@ const DB = {
     return { event: { name: 'Mi evento', date: '' }, guests: [], tables: [] };
   },
 
-  save() {
+  save(opts) {
+    const noStamp = !!(opts && opts.noStamp);
     try {
+      if (!noStamp) this._stamp();
       localStorage.setItem(dataKey(this.activeEventId), JSON.stringify(this._data));
       this._touchRegistryEntry();
     } catch (e) {
       console.error('No se pudo guardar (posible límite de almacenamiento del navegador):', e);
       throw e;
+    }
+    if (!noStamp && typeof this.onChange === 'function') this.onChange();
+  },
+
+  // ---------- Marcas para sincronización entre dispositivos ----------
+  _hashRec(o) {
+    const c = Object.assign({}, o);
+    delete c.updatedAt;
+    return JSON.stringify(c);
+  },
+
+  _evHash() {
+    const e = this._data.event;
+    return JSON.stringify([e.name || '', e.date || '', e.hora || '', e.lugar || '']);
+  },
+
+  // Detecta qué registros cambiaron (o se borraron) desde la última vez y les pone fecha de modificación.
+  _stamp() {
+    const d = this._data;
+    const s = d && d.sync;
+    if (!s || !s.id) return;
+    const now = Date.now();
+    const seen = {};
+    [['g', d.guests], ['t', d.tables]].forEach(([t, arr]) => {
+      arr.forEach(r => {
+        const key = t + ':' + r.id;
+        seen[key] = true;
+        const h = this._hashRec(r);
+        if (s.hashes[key] !== h) {
+          r.updatedAt = now;
+          s.hashes[key] = h;
+          delete s.tomb[key];
+          s.pending[key] = now;
+        }
+      });
+    });
+    Object.keys(s.hashes).forEach(key => {
+      if (!seen[key]) {
+        delete s.hashes[key];
+        s.tomb[key] = now;
+        s.pending[key] = now;
+      }
+    });
+    const eh = this._evHash();
+    if (s.evHash !== eh) {
+      s.evHash = eh;
+      s.evUpdatedAt = now;
+      s.pending['e:e'] = now;
     }
   },
 
@@ -223,7 +274,9 @@ const DB = {
   },
 
   restoreSnapshot(snap) {
+    const sync = this._data && this._data.sync;
     this._data = JSON.parse(JSON.stringify(snap));
+    if (sync) this._data.sync = sync; else delete this._data.sync;
     this.save();
   },
 
@@ -464,11 +517,17 @@ const DB = {
   },
 
   clearAll() {
+    const sync = this.load().sync;
+    const ev = this._data.event;
     this._data = this._defaults();
+    this._data.event = ev;
+    if (sync) this._data.sync = sync;
     this.save();
   },
 
   exportBackup() {
-    return JSON.stringify(this.load(), null, 2);
+    const copy = JSON.parse(JSON.stringify(this.load()));
+    delete copy.sync; // no exporta la clave de sincronización
+    return JSON.stringify(copy, null, 2);
   }
 };

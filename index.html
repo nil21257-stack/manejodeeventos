@@ -28,6 +28,7 @@
     </button>
   </div>
   <div class="header-actions">
+    <span id="syncDot" class="sync-dot hidden" title="Sincronización"></span>
     <button id="btnReception" class="icon-btn" aria-label="Modo recepción" title="Modo recepción">✅</button>
     <button id="btnSettings" class="icon-btn" aria-label="Ajustes del evento" title="Ajustes">⚙</button>
   </div>
@@ -311,6 +312,36 @@
     <input id="settingsEmailjsTemplate" type="text" placeholder="Template ID (ej: template_xxxxx)" style="margin-bottom:10px;">
     <input id="settingsEmailjsPublicKey" type="text" placeholder="Public Key" style="margin-bottom:14px;">
 
+    <label>Sincronizar entre dispositivos (opcional)</label>
+    <div id="syncOff">
+      <p class="hint">Usa la misma lista en 2 o 3 celulares. Los datos se guardan en una hoja de <strong>tu</strong> cuenta de Google
+        mediante un script gratis; sin internet la app sigue funcionando y se pone al día al reconectar.</p>
+      <details class="hint" style="margin-bottom:10px;">
+        <summary><strong>Cómo configurarlo (una sola vez)</strong></summary>
+        <ol style="padding-left:18px;margin:8px 0;">
+          <li>Crea una hoja nueva en Google Sheets.</li>
+          <li><strong>Extensiones → Apps Script</strong>, borra lo que haya y pega el código (botón de abajo).</li>
+          <li>En la primera línea cambia <code>CAMBIA-ESTA-CLAVE</code> por una clave tuya.</li>
+          <li><strong>Implementar → Nueva implementación → Aplicación web</strong>. Ejecutar como: <em>Yo</em>. Acceso: <em>Cualquier persona</em>. Autoriza los permisos.</li>
+          <li>Copia la URL (termina en <code>/exec</code>) y pégala aquí con la misma clave.</li>
+        </ol>
+        <button id="btnCopyScript" class="btn-ghost full" type="button">📋 Copiar código del script</button>
+      </details>
+      <input id="syncUrl" type="url" placeholder="URL del script (https://script.google.com/.../exec)" style="margin-bottom:10px;">
+      <input id="syncKey" type="text" placeholder="Clave del script" style="margin-bottom:10px;">
+      <button id="btnSyncEnable" class="btn-ghost full" type="button">Activar sincronización en este evento</button>
+      <p class="hint" style="margin-top:12px;">¿Ya la activaste en otro dispositivo? Pega aquí el código que te dio:</p>
+      <input id="syncJoinCode" type="text" placeholder="Código del evento (EV1.…)" style="margin-bottom:10px;">
+      <button id="btnSyncJoin" class="btn-ghost full" type="button">Unirme a ese evento</button>
+    </div>
+    <div id="syncOn" class="hidden">
+      <p class="hint" id="syncStatusText"></p>
+      <button id="btnSyncCode" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código para otros dispositivos</button>
+      <button id="btnSyncNow" class="btn-ghost full" type="button" style="margin-bottom:8px;">🔄 Sincronizar ahora</button>
+      <button id="btnSyncOff" class="btn-danger full" type="button">Desactivar en este dispositivo</button>
+    </div>
+    <div style="height:14px"></div>
+
     <label>Invitación del evento (opcional)</label>
     <p class="hint">Sube una foto de la invitación. La app intenta leer el nombre, la fecha, la hora y el lugar automáticamente para que solo confirmes o corrijas.</p>
     <div id="invitationBox" class="invitation-box hidden">
@@ -431,6 +462,7 @@
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="js/db.js"></script>
 <script src="js/importers.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

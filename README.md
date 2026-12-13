@@ -79,3 +79,8 @@ navegador**. Desde Ajustes (⚙) puedes exportar un respaldo en JSON. Si en el f
 sincronizar entre varios dispositivos (por ejemplo tú y un vendedor en campo), eso ya
 requeriría un backend — lo cual queda fuera del alcance de esta primera versión, tal como
 pediste.
+
+## Sincronizar entre dispositivos (opcional)
+Ajustes → "Sincronizar entre dispositivos". Requiere un Google Apps Script propio (`apps-script/Codigo.gs`):
+pégalo en una hoja de Google, cambia `CAMBIA-ESTA-CLAVE`, impleméntalo como aplicación web (acceso: cualquier persona)
+y pega la URL `/exec` + la clave en la app. En los demás dispositivos usa el "código del evento". Gana el cambio más reciente por invitado/mesa.

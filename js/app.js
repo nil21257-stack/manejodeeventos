@@ -864,6 +864,7 @@
     $('#settingsEmailjsPublicKey').value = DB.event.emailjsPublicKey || '';
     renderInvitationBox();
     renderEventsList();
+    renderSyncUI();
     $('#modalSettings').classList.remove('hidden');
   });
   $('#btnCancelSettings').addEventListener('click', () => $('#modalSettings').classList.add('hidden'));
@@ -1369,14 +1370,64 @@
     history.pushState({ eventosApp: true }, '', location.href);
   });
 
+  // ---------------- Sincronización entre dispositivos ----------------
+  function renderSyncUI() {
+    const on = !!Sync.cfg();
+    $('#syncOff').classList.toggle('hidden', on);
+    $('#syncOn').classList.toggle('hidden', !on);
+    const dot = $('#syncDot');
+    dot.classList.toggle('hidden', !on);
+    dot.className = 'sync-dot' + (on ? ' ' + Sync.state : ' hidden');
+    if (on) {
+      const n = Sync.pendingCount();
+      const labels = { ok: 'Sincronizado', syncing: 'Sincronizando…', error: 'Error: ' + Sync.lastError, offline: 'Sin conexión — se sincronizará al reconectar' };
+      dot.title = labels[Sync.state] || '';
+      const when = Sync.lastOk ? ' · última vez ' + new Date(Sync.lastOk).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' }) : '';
+      $('#syncStatusText').textContent = (labels[Sync.state] || '') + when + (n ? ` · ${n} cambio(s) por subir` : '');
+    }
+  }
+  Sync.onState = renderSyncUI;
+  Sync.onApplied = () => { renderAll(); if (!$('#modalSettings').classList.contains('hidden')) renderEventsList(); };
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; }
+    catch (e) { prompt('Copia este texto:', t); return false; }
+  }
+  $('#btnCopyScript').addEventListener('click', async () => {
+    try {
+      const txt = await (await fetch('apps-script/Codigo.gs')).text();
+      if (await copyText(txt)) toast('Código del script copiado');
+    } catch (e) { toast('No se pudo cargar el script (¿sin conexión?)'); }
+  });
+  $('#btnSyncEnable').addEventListener('click', () => {
+    try { Sync.enable($('#syncUrl').value, $('#syncKey').value); }
+    catch (e) { toast(e.message); return; }
+    renderSyncUI();
+    toast('Sincronización activada. Copia el código para tus otros dispositivos.');
+  });
+  $('#btnSyncJoin').addEventListener('click', () => {
+    try { Sync.join($('#syncJoinCode').value); }
+    catch (e) { toast(e.message); return; }
+    $('#modalSettings').classList.add('hidden');
+    renderAll();
+    toast('Unido al evento compartido — descargando datos…');
+  });
+  $('#btnSyncCode').addEventListener('click', async () => { if (await copyText(Sync.code())) toast('Código copiado — pégalo en el otro dispositivo'); });
+  $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'reintenta')); });
+  $('#btnSyncOff').addEventListener('click', () => {
+    if (confirm('Este dispositivo dejará de sincronizar (los datos locales se conservan y los demás dispositivos siguen igual).')) { Sync.disable(); renderSyncUI(); }
+  });
+
   // ---------------- Render global ----------------
   function renderAll() {
     renderHeader();
     renderGuests();
     renderTables();
+    renderSyncUI();
   }
 
   renderAll();
+  Sync.init();
+  renderSyncUI();
 
   // ---------------- Service worker (offline) ----------------
   if ('serviceWorker' in navigator) {

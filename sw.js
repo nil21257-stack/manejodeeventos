@@ -1,5 +1,5 @@
 // sw.js — Cachea todo lo necesario para que la app funcione 100% offline tras la primera visita.
-const CACHE_VERSION = 'eventos-v30';
+const CACHE_VERSION = 'eventos-v31';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const ASSETS = [
   './css/style.css',
   './js/db.js',
   './js/importers.js',
+  './js/sync.js',
+  './apps-script/Codigo.gs',
   './js/app.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
