@@ -127,6 +127,10 @@ const Sync = {
     const st = this._newState(o.u, String(o.k), o.i, o.r === 'c' ? '' : String(o.c || ''), o.r === 'c' ? '' : String(o.l || ''));
     st.role = o.r === 'c' ? 'collab' : 'admin';
     if (o.p) st.persona = Safe.text(o.p, 40);
+    if (o.x && o.r === 'c') {            // código de un solo uso: este dispositivo canjea una clave propia en su primera conexión
+      st.invite = String(o.k);
+      st.key = Safe.randomKey(24);
+    }
     DB.load().sync = st;
     try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
     st.evHash = DB._evHash();   // el nombre por defecto local NO debe pisar el del evento remoto
@@ -185,15 +189,36 @@ const Sync = {
     if (rol !== 'colab' && rol !== 'lectura') throw new Error('Elige el rol.');
     const s = this.cfg();
     const pkey = Safe.randomKey(24);
-    const r = await this._adminOp({ op: 'p.add', nombre, rol, pkey });
+    const r = await this._adminOp({ op: 'p.add', nombre, rol, pkey, uso: rol === 'colab' ? 'unico' : '' });
+    const once = rol === 'colab' && (Number(r.v) || 0) >= 6;   // el script v5 no sabe canjear: el código queda como antes
     let code;
     if (rol === 'lectura') code = this._viewLinkWith(s, pkey);
-    else code = 'EV2.' + btoa(unescape(encodeURIComponent(JSON.stringify({ u: s.url, i: s.id, n: DB.event.name || '', r: 'c', k: pkey, p: nombre }))));
+    else code = this._personCode(s, pkey, nombre, once);
     const cur = DB.load().sync;
     if (!cur.pcodes) cur.pcodes = {};
     cur.pcodes[r.pid] = code;                 // solo queda en este dispositivo (el servidor guarda únicamente el hash)
     DB.save({ noStamp: true });
-    return { pid: r.pid, code };
+    return { pid: r.pid, code, once };
+  },
+  _personCode(s, pkey, nombre, once) {
+    const o = { u: s.url, i: s.id, n: DB.event.name || '', r: 'c', k: pkey, p: nombre };
+    if (once) o.x = 1;
+    return 'EV2.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  },
+  // Nuevo código de un solo uso para una persona colaboradora (cambió de celular, venció, etc.)
+  async reinvitar(pid, nombre) {
+    const s = this.cfg();
+    const pkey = Safe.randomKey(24);
+    let r;
+    try { r = await this._adminOp({ op: 'p.reinvite', pid, pkey }); }
+    catch (e) { throw new Error(/desconocida/i.test(e.message) ? 'Para códigos de un solo uso actualiza el script a la versión 6.' : e.message); }
+    if ((Number(r.v) || 0) < 6) throw new Error('Para códigos de un solo uso actualiza el script a la versión 6.');
+    const code = this._personCode(s, pkey, nombre, true);
+    const cur = DB.load().sync;
+    if (!cur.pcodes) cur.pcodes = {};
+    cur.pcodes[pid] = code;
+    DB.save({ noStamp: true });
+    return code;
   },
   async personaOp(op, pid) {
     await this._adminOp({ op, pid });
@@ -278,6 +303,7 @@ const Sync = {
     this._setState('syncing');
     const eventId = DB.activeEventId;
     try {
+      if (s0.invite) await this._redeem();
       DB._stamp();
       const d = DB.load();
       const s = d.sync;
@@ -341,6 +367,22 @@ const Sync = {
     } finally {
       this.busy = false;
     }
+  },
+
+  // Código de un solo uso: cambia el código recibido por una clave propia de este dispositivo.
+  async _redeem() {
+    const s = this.cfg();
+    let r = await this._fetchJson(s, JSON.stringify({ key: s.invite, id: s.id, op: 'p.redeem', dkey: s.key }));
+    if (!r.ok && /Clave incorrecta/i.test(r.error || '')) {
+      // quizá ya se canjeó antes (se cortó la respuesta): se prueba con la clave propia
+      r = await this._fetchJson(s, JSON.stringify({ key: s.key, id: s.id, since: Date.now() + 1e9, recs: [] }));
+      if (!r.ok) { this._keyBad = true; throw new Error('Este código ya fue usado, venció o fue revocado. Pide uno nuevo al administrador.'); }
+    }
+    if (!r.ok) throw new Error(r.error || 'No se pudo canjear el código');
+    const cur = DB.load().sync;
+    delete cur.invite;
+    if (r.who) cur.persona = Safe.text(r.who, 40);
+    DB.save({ noStamp: true });
   },
 
   // Aplica registros remotos: gana el de fecha más reciente por registro.

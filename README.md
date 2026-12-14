@@ -93,6 +93,9 @@ pediste.
 ### Personas con acceso (v47, script v5)
 En 🔄 → 👥 Personas con acceso, el administrador crea una clave por persona (colaborador o solo lectura), ligada a un evento. El script guarda solo el hash en la pestaña `personas`; el nombre en el historial lo pone el servidor; revocar es inmediato y no afecta a los demás. Las claves compartidas anteriores siguen funcionando. Para actualizar: pegar el script nuevo y crear una nueva versión de la implementación.
 
+### Códigos de un solo uso (v49, script v6)
+El código de una persona colaboradora se canjea: en su primera conexión el dispositivo genera una clave propia y el código original deja de servir (un reenvío no entra). Sin abrir, vence a las 48 h. 🔁 Nuevo código lo vuelve a emitir. Los accesos de solo lectura no se canjean. Con script v5 todo sigue como antes (sin canje).
+
 ### Seguridad (v44)
 - **Roles reales:** la clave de colaborador no puede eliminar nada; el servidor lo rechaza y devuelve el registro. El código de colaborador solo lleva esa clave.
 - **Textos:** todo lo que llega de fuera (sincronización, importaciones, respaldos) se limpia y valida (tipos, largos, sin etiquetas HTML, solo URLs de Google Apps Script). En la hoja de Google todo se escribe como texto y el CSV neutraliza fórmulas (`=`, `+`, `-`, `@`).

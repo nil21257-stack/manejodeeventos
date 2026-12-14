@@ -1,5 +1,5 @@
 /** @OnlyCurrentDoc */
-// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 5
+// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 6
 // 1) Reemplaza las TRES claves de abajo por las que genera la app (botón "Generar claves" → "Copiar las líneas de claves").
 //    Cada clave debe tener al menos 16 caracteres. La de colaborador NO puede eliminar nada.
 //    La de lectura (opcional) solo puede VER: nombre, mesa y si llegó (sin teléfonos, correos, notas ni historial).
@@ -8,12 +8,14 @@
 // v5: además de estas claves compartidas, el administrador puede crear CLAVES PERSONALES desde la app (🔄 → 👥 Personas).
 //     Cada persona tiene su nombre y su rol (colaborador o solo lectura), queda ligada a UN evento y se puede revocar sin tocar a las demás.
 //     Se guardan en la pestaña "personas" de esta hoja (solo el HASH de la clave, nunca la clave).
+// v6: el código de una persona colaboradora es de UN SOLO USO: al abrirlo, su dispositivo canjea una clave propia y el código deja de servir.
 // Para actualizar este script: Implementar > Administrar implementaciones > ✏️ > Versión: Nueva versión.
 const CLAVE_ADMIN = 'CAMBIA-CLAVE-ADMIN';
 const CLAVE_COLAB = 'CAMBIA-CLAVE-COLAB';
 const CLAVE_LECTURA = 'CAMBIA-CLAVE-LECTURA';
 
-const VERSION = 5;
+const VERSION = 6;
+const INVITACION_HORAS = 48;      // un código de un solo uso sin estrenar vence a las 48 h
 const HOJA_PERSONAS = 'personas';
 const MAX_PERSONAS = 60;
 const MAX_RECS = 5000;            // registros por petición
@@ -58,16 +60,46 @@ function persona_(cache, key) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_PERSONAS);
   let found = null;
   if (sh && sh.getLastRow() > 1) {
-    const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues();
+    const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues();
     for (let i = 0; i < vals.length; i++) {
       if (String(vals[i][2]) === h && String(vals[i][5]) === 'activo') {
-        found = { pid: String(vals[i][0]), n: String(vals[i][1]), r: String(vals[i][3]), e: String(vals[i][4]) };
+        const pend = String(vals[i][7] || '') === 'unico' && !String(vals[i][8] || '');
+        found = { pid: String(vals[i][0]), n: String(vals[i][1]), r: String(vals[i][3]), e: String(vals[i][4]), c: pend ? 1 : 0 };
         break;
       }
     }
   }
   cache.put('p_' + h, found ? JSON.stringify(found) : '-', found ? 21600 : 300);
   return found;
+}
+
+// Canje de un código de un solo uso: el dispositivo manda una clave propia nueva y el código original deja de servir.
+function canjear_(req, cache, p) {
+  const nk = String(req.dkey || '');
+  if (!/^[A-Za-z0-9]{20,64}$/.test(nk) || nk === CLAVE_ADMIN || nk === CLAVE_COLAB || nk === CLAVE_LECTURA) return out({ ok: false, error: 'Clave personal inválida' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_PERSONAS);
+    const last = sh ? sh.getLastRow() : 0;
+    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 9).getValues() : [];
+    vals.forEach(r => { r[7] = String(r[7] || ''); r[8] = String(r[8] || ''); });
+    const i = vals.findIndex(r => String(r[0]) === p.pid);
+    if (i < 0 || String(vals[i][5]) !== 'activo' || vals[i][7] !== 'unico' || vals[i][8]) return out({ ok: false, error: 'Clave incorrecta' });
+    if (Date.now() - (Number(vals[i][6]) || 0) > INVITACION_HORAS * 3600000) return out({ ok: false, error: 'Este código venció. Pide uno nuevo al administrador.' });
+    const nh = hash_(nk);
+    if (vals.some(r => String(r[2]) === nh)) return out({ ok: false, error: 'Esa clave ya existe' });
+    cache.remove('p_' + vals[i][2]);
+    vals[i][2] = nh; vals[i][8] = String(Date.now());
+    const rg = sh.getRange(2, 1, vals.length, 9);
+    rg.setNumberFormat('@'); rg.setValues(vals);
+    cache.remove('p_' + nh);
+    return out({ ok: true, v: VERSION, role: p.r === 'lectura' ? 'lectura' : 'colab', who: p.n, redeemed: true });
+  } catch (err) {
+    return out({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // Administración de personas (solo con la clave de administrador)
@@ -79,16 +111,18 @@ function personasOp_(req, cache) {
     let sh = ss.getSheetByName(HOJA_PERSONAS);
     if (!sh) {
       sh = ss.insertSheet(HOJA_PERSONAS);
-      sh.getRange(1, 1, 1, 7).setValues([['id', 'nombre', 'hash', 'rol', 'evento', 'estado', 'creado']]);
+      sh.getRange(1, 1, 1, 9).setValues([['id', 'nombre', 'hash', 'rol', 'evento', 'estado', 'creado', 'uso', 'canjeado']]);
       sh.setFrozenRows(1);
     }
     const last = sh.getLastRow();
-    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 7).getValues() : [];
+    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 9).getValues() : [];
+    vals.forEach(r => { r[7] = String(r[7] || ''); r[8] = String(r[8] || ''); });
     const ev = String(req.id);
-    const guardar = () => { const r = sh.getRange(2, 1, vals.length, 7); r.setNumberFormat('@'); r.setValues(vals); };
+    const guardar = () => { const r = sh.getRange(2, 1, vals.length, 9); r.setNumberFormat('@'); r.setValues(vals); };
     if (req.op === 'p.list') {
       const list = vals.filter(r => String(r[4]) === ev).map(r => ({
         pid: String(r[0]), n: String(r[1]), r: String(r[3]), estado: String(r[5]), creado: Number(r[6]) || 0,
+        uso: String(r[7]), canjeado: Number(r[8]) || 0, vence: String(r[7]) === 'unico' && !r[8] ? (Number(r[6]) || 0) + INVITACION_HORAS * 3600000 : 0,
         visto: Number(cache.get('seen_' + r[0])) || 0
       }));
       return out({ ok: true, v: VERSION, role: 'admin', personas: list });
@@ -105,10 +139,25 @@ function personasOp_(req, cache) {
       if (vals.some(r => String(r[2]) === h)) return out({ ok: false, error: 'Esa clave ya existe' });
       if (vals.some(r => String(r[4]) === ev && String(r[5]) === 'activo' && String(r[1]).toLowerCase() === nombre.toLowerCase())) return out({ ok: false, error: 'Ya hay una persona activa con ese nombre en este evento' });
       const pid = 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
-      vals.push([pid, nombre, h, rolP, ev, 'activo', Date.now()]);
+      vals.push([pid, nombre, h, rolP, ev, 'activo', Date.now(), (req.uso === 'unico' && rolP === 'colab') ? 'unico' : '', '']);
       guardar();
       cache.remove('p_' + h);
       return out({ ok: true, v: VERSION, role: 'admin', pid: pid });
+    }
+    if (req.op === 'p.reinvite') {
+      // Nuevo código de un solo uso para una persona colaboradora (por ejemplo, cambió de celular)
+      const pid = String(req.pid || ''), pk = String(req.pkey || '');
+      const i = vals.findIndex(r => String(r[0]) === pid && String(r[4]) === ev);
+      if (i < 0) return out({ ok: false, error: 'Persona no encontrada' });
+      if (String(vals[i][3]) !== 'colab') return out({ ok: false, error: 'Solo para colaboradores' });
+      if (!/^[A-Za-z0-9]{20,64}$/.test(pk) || pk === CLAVE_ADMIN || pk === CLAVE_COLAB || pk === CLAVE_LECTURA) return out({ ok: false, error: 'Clave personal inválida' });
+      const h = hash_(pk);
+      if (vals.some(r => String(r[2]) === h)) return out({ ok: false, error: 'Esa clave ya existe' });
+      cache.remove('p_' + vals[i][2]);
+      vals[i][2] = h; vals[i][5] = 'activo'; vals[i][6] = Date.now(); vals[i][7] = 'unico'; vals[i][8] = '';
+      guardar();
+      cache.remove('p_' + h);
+      return out({ ok: true, v: VERSION, role: 'admin' });
     }
     if (req.op === 'p.revoke' || req.op === 'p.restore' || req.op === 'p.del') {
       const pid = String(req.pid || '');
@@ -117,7 +166,7 @@ function personasOp_(req, cache) {
       cache.remove('p_' + vals[i][2]);              // el efecto es inmediato
       if (req.op === 'p.del') {
         vals.splice(i, 1);
-        sh.getRange(2, 1, vals.length + 1, 7).clearContent();
+        sh.getRange(2, 1, vals.length + 1, 9).clearContent();
         if (vals.length) guardar();
       } else {
         vals[i][5] = req.op === 'p.revoke' ? 'revocado' : 'activo';
@@ -160,6 +209,12 @@ function doPost(e) {
       if (p.e !== '*' && p.e !== String(req.id)) return out({ ok: false, error: 'Esta clave personal no es válida para este evento' });
       rol = p.r === 'lectura' ? 'lectura' : 'colab';
       quien = p.n;
+      if (p.c && req.op !== 'p.redeem') return out({ ok: false, error: 'Este código todavía no se ha canjeado. Ábrelo desde la app (Unirme a ese evento).' });
+      if (req.op === 'p.redeem') {
+        if (!p.c) return out({ ok: false, error: 'Clave incorrecta' });
+        if (!req.id || !/^[A-Za-z0-9_\-]{1,64}$/.test(String(req.id))) return out({ ok: false, error: 'Falta el id del evento' });
+        return canjear_(req, cache, p);
+      }
       cache.put('seen_' + p.pid, String(Date.now()), 21600);
     }
   }

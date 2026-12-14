@@ -1477,7 +1477,7 @@
       $('#btnSyncCodeAdmin').classList.toggle('hidden', collab);
       $('#syncKeysBox').classList.toggle('hidden', collab);
       $('#syncPeopleBox').classList.toggle('hidden', collab);
-      $('#btnSyncCodeCollab').classList.toggle('hidden', collab && !!cfg0.persona);
+      $('#syncPeopleTip').classList.toggle('hidden', collab);
       const hasView = !!(cfg0 && cfg0.rkey);
       $('#btnSyncViewLink').classList.toggle('hidden', collab);
       $('#syncViewHint').textContent = collab ? '' : (hasView
@@ -1487,7 +1487,8 @@
       $('#syncScriptWarn').textContent = (!collab && cfg && cfg.srvV !== undefined && cfg.srvV < 3)
         ? '⚠ Tu script es de una versión anterior: los roles solo se aplican en pantalla y las claves no son estrictas. Actualízalo (Copiar código del script) y cambia las claves aquí abajo.'
         : (!collab && cfg && cfg.srvV === 3 ? 'Tu script es la versión 3. Para el link de solo lectura, actualízalo a la versión 4 (Copiar código del script).'
-          : (!collab && cfg && cfg.srvV === 4 ? 'Tu script es la versión 4. Para crear accesos por persona, actualízalo a la versión 5 (Copiar código del script) y crea una nueva versión de la implementación.' : ''));
+          : (!collab && cfg && cfg.srvV === 4 ? 'Tu script es la versión 4. Para crear accesos por persona, actualízalo a la versión 6 (Copiar código del script) y crea una nueva versión de la implementación.'
+          : (!collab && cfg && cfg.srvV === 5 ? 'Tu script es la versión 5. Para que el código de cada persona sirva una sola vez, actualízalo a la versión 6 (Copiar código del script).' : '')));
       $('#syncRoleHint').textContent = collab
         ? 'Rol: colaborador (puede agregar, editar y marcar llegadas, pero no eliminar).'
         : 'Rol: administrador. El código de colaborador no permite eliminar invitados ni mesas/filas.';
@@ -1579,13 +1580,23 @@
       const head = document.createElement('div');
       head.textContent = pe.n + ' · ' + (pe.r === 'lectura' ? 'solo lectura' : 'colaborador') + (pe.estado === 'activo' ? '' : ' · REVOCADO');
       const sm = document.createElement('small');
-      sm.textContent = fmtVisto(pe.visto);
+      const hora = t => new Date(t).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      const unico = pe.uso === 'unico', pendiente = unico && !pe.canjeado && pe.estado === 'activo';
+      if (pendiente) sm.textContent = pe.vence && pe.vence < Date.now() ? '⌛ El código venció sin abrirse: crea uno nuevo' : '⏳ Esperando que abra el código' + (pe.vence ? ' · vence ' + hora(pe.vence) : '');
+      else if (unico && pe.canjeado) sm.textContent = '🔒 Amarrado a un dispositivo desde ' + hora(pe.canjeado) + ' · ' + fmtVisto(pe.visto);
+      else sm.textContent = fmtVisto(pe.visto);
       row.appendChild(head); row.appendChild(sm);
       const bar = document.createElement('div');
       bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
       const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-ghost'; b.textContent = label; b.addEventListener('click', fn); bar.appendChild(b); };
-      if (pe.estado === 'activo' && pe.code) mk('📋 Copiar', async () => { if (await copyText(pe.code)) toast('Copiado el acceso de ' + pe.n); });
-      if (pe.estado === 'activo' && !pe.code) { const i = document.createElement('small'); i.textContent = 'El acceso solo se puede copiar desde el dispositivo donde se creó.'; bar.appendChild(i); }
+      const copiable = pe.estado === 'activo' && !(unico && pe.canjeado);
+      if (copiable && pe.code) mk('📋 Copiar', async () => { if (await copyText(pe.code)) toast('Copiado el acceso de ' + pe.n); });
+      if (copiable && !pe.code) { const i = document.createElement('small'); i.textContent = 'El acceso solo se puede copiar desde el dispositivo donde se creó.'; bar.appendChild(i); }
+      if (pe.estado === 'activo' && pe.r === 'colab') mk('🔁 Nuevo código', async () => {
+        if (!confirm('Se crea un código nuevo de un solo uso para ' + pe.n + ' y el dispositivo actual deja de entrar. ¿Continuar?')) return;
+        try { const c = await Sync.reinvitar(pe.pid, pe.n); toast((await copyText(c)) ? 'Código nuevo copiado. Envíaselo a ' + pe.n : 'Código nuevo creado'); } catch (e) { toast(e.message); }
+        renderPeople();
+      });
       if (pe.estado === 'activo') mk('⛔ Revocar', async () => {
         if (!confirm('¿Revocar el acceso de ' + pe.n + '? Dejará de sincronizar de inmediato.')) return;
         try { await Sync.personaOp('p.revoke', pe.pid); toast('Acceso revocado'); } catch (e) { toast(e.message); }
@@ -1607,7 +1618,7 @@
       const r = await Sync.addPersona($('#personName').value, $('#personRole').value);
       $('#personName').value = '';
       const ok = await copyText(r.code);
-      toast(ok ? 'Acceso creado y copiado. Envíaselo a esa persona.' : 'Acceso creado');
+      toast(ok ? 'Acceso creado y copiado. Envíaselo a esa persona' + (r.once ? ' (sirve una sola vez y vence en 48 h).' : '.') : 'Acceso creado');
     } catch (e) { toast(e.message); }
     renderPeople();
   });

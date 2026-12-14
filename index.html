@@ -379,7 +379,7 @@
     <div id="syncOn" class="hidden">
       <p class="hint" id="syncStatusText"></p>
       <button id="btnSyncCodeAdmin" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de administrador</button>
-      <button id="btnSyncCodeCollab" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de colaborador</button>
+      <p class="hint" id="syncPeopleTip">Para dar acceso a otra persona usa <strong>👥 Personas con acceso</strong>: cada una con su clave y su nombre, y puedes revocarla sola.</p>
       <button id="btnSyncViewLink" class="btn-ghost full" type="button" style="margin-bottom:8px;">👁 Copiar link de solo lectura</button>
       <p class="hint" id="syncViewHint"></p>
       <p class="hint" id="syncRoleHint"></p>
@@ -393,6 +393,8 @@
           <li>Toca <strong>Aplicar claves</strong>. Los demás dispositivos dejarán de sincronizar hasta que se unan con un código nuevo (útil si se pierde un celular).</li>
         </ol>
         <button id="btnCopyScript2" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar el código del script (versión actual)</button>
+        <button id="btnSyncCodeCollab" class="btn-ghost full" type="button" style="margin-bottom:4px;">📋 (Avanzado) Código de colaborador compartido</button>
+        <p class="hint" style="margin-bottom:10px;color:#b3261e;">Ese código es igual para todos: no se puede revocar a una sola persona ni sabes quién lo usa. Prefiere 👥 Personas con acceso.</p>
         <input id="newAdminKey" type="text" placeholder="Nueva clave de administrador (vacío = dejar la actual)" autocomplete="off" style="margin-bottom:8px;">
         <input id="newCollabKey" type="text" placeholder="Nueva clave de colaborador (vacío = dejar la actual)" autocomplete="off" style="margin-bottom:8px;">
         <input id="newReadKey" type="text" placeholder="Nueva clave de solo lectura (opcional)" autocomplete="off" style="margin-bottom:8px;">
@@ -405,7 +407,7 @@
       </details>
       <details id="syncPeopleBox" class="hint" style="margin-bottom:10px;">
         <summary><strong>👥 Personas con acceso</strong></summary>
-        <p class="hint" id="peopleHint" style="margin-top:8px;">Cada persona recibe su propia clave: su nombre sale en el historial y puedes revocarla sin afectar a las demás. Funciona con el script versión 5.</p>
+        <p class="hint" id="peopleHint" style="margin-top:8px;">Cada persona recibe su propia clave: su nombre sale en el historial y puedes revocarla sin afectar a las demás. El código de un colaborador sirve <strong>una sola vez</strong> (vence en 48 h): al abrirlo, su dispositivo queda amarrado y el código ya no sirve para nadie más. Requiere el script versión 6.</p>
         <input id="personName" type="text" maxlength="40" placeholder="Nombre (Ej: Ana, recepción)" autocomplete="off" style="margin-bottom:8px;">
         <select id="personRole" style="margin-bottom:8px;width:100%;">
           <option value="colab">Colaborador (agrega, edita y marca llegadas; no elimina)</option>
