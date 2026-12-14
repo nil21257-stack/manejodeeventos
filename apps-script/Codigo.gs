@@ -6,15 +6,25 @@ const CLAVE = 'CAMBIA-ESTA-CLAVE';
 function doGet() { return out({ ok: true, msg: 'Manejo de eventos: sincronización activa' }); }
 
 function doPost(e) {
+  let req;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: 'Petición inválida' }); }
+  if (req.key !== CLAVE) return out({ ok: false, error: 'Clave incorrecta' });
+  if (!req.id) return out({ ok: false, error: 'Falta el id del evento' });
+  const name = 'sync_' + String(req.id).replace(/[^A-Za-z0-9_\-]/g, '').slice(0, 60);
+
+  // RUTA RÁPIDA: si el cliente no envía cambios y en la memoria rápida consta que no hay nada
+  // más nuevo que su cursor, responde sin abrir la hoja ni tomar el candado (gasta muy poco tiempo).
+  const cache = CacheService.getScriptCache();
+  const since0 = Number(req.since) || 0;
+  if (since0 > 0 && !(req.recs && req.recs.length)) {
+    const lc = cache.get('lc_' + name);
+    if (lc !== null && Number(lc) <= since0) return out({ ok: true, now: since0, recs: [] });
+  }
+
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    const req = JSON.parse(e.postData.contents);
-    if (req.key !== CLAVE) return out({ ok: false, error: 'Clave incorrecta' });
-    if (!req.id) return out({ ok: false, error: 'Falta el id del evento' });
-
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const name = 'sync_' + String(req.id).replace(/[^A-Za-z0-9_\-]/g, '').slice(0, 60);
     let sh = ss.getSheetByName(name);
     if (!sh) {
       sh = ss.insertSheet(name);
@@ -44,9 +54,14 @@ function doPost(e) {
         forced.push(key); // el servidor tiene algo más nuevo: se lo devolvemos al cliente
       }
     });
+    let lastChange = 0;
     if (Object.keys(written).length) {
       sh.getRange(2, 1, values.length, 9).setValues(values);
+      lastChange = now;
+    } else {
+      values.forEach(r => { if (Number(r[4]) > lastChange) lastChange = Number(r[4]); });
     }
+    cache.put('lc_' + name, String(lastChange), 21600); // 6 h
 
     const since = Number(req.since) || 0;
     const recs = [];

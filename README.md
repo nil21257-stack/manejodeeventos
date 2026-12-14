@@ -84,3 +84,7 @@ pediste.
 Ajustes → "Sincronizar entre dispositivos". Requiere un Google Apps Script propio (`apps-script/Codigo.gs`):
 pégalo en una hoja de Google, cambia `CAMBIA-ESTA-CLAVE`, impleméntalo como aplicación web (acceso: cualquier persona)
 y pega la URL `/exec` + la clave en la app. En los demás dispositivos usa el "código del evento". Gana el cambio más reciente por invitado/mesa.
+
+### Actualizar el script de Google (versión rápida)
+`apps-script/Codigo.gs` v2 usa `CacheService` para responder sin abrir la hoja cuando no hay cambios (gasta mucho menos cuota diaria).
+Para actualizarlo: pega el nuevo código conservando tu clave, y luego **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar** (la URL no cambia).
