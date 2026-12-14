@@ -81,10 +81,19 @@ requeriría un backend — lo cual queda fuera del alcance de esta primera versi
 pediste.
 
 ## Sincronizar entre dispositivos (opcional)
-Ajustes → "Sincronizar entre dispositivos". Requiere un Google Apps Script propio (`apps-script/Codigo.gs`):
-pégalo en una hoja de Google, cambia `CAMBIA-ESTA-CLAVE`, impleméntalo como aplicación web (acceso: cualquier persona)
-y pega la URL `/exec` + la clave en la app. En los demás dispositivos usa el "código del evento". Gana el cambio más reciente por invitado/mesa.
+🔄 en la cabecera. Requiere un Google Apps Script propio (`apps-script/Codigo.gs`, versión 3):
+1. Pégalo en una hoja de Google (Extensiones → Apps Script).
+2. En la app toca **Generar claves** y **Copiar las 2 líneas**; reemplaza en el script las líneas `CLAVE_ADMIN` y `CLAVE_COLAB`. Cada clave debe tener 16+ caracteres (el script rechaza claves cortas o de ejemplo).
+3. Implementar → Aplicación web (ejecutar como: yo; acceso: cualquier persona) y pega la URL `/exec` en la app.
+4. En los demás dispositivos usa el código del evento. Gana el cambio más reciente por invitado/mesa.
 
-### Actualizar el script de Google (versión rápida)
-`apps-script/Codigo.gs` v2 usa `CacheService` para responder sin abrir la hoja cuando no hay cambios (gasta mucho menos cuota diaria).
-Para actualizarlo: pega el nuevo código conservando tu clave, y luego **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar** (la URL no cambia).
+### Seguridad (v44)
+- **Roles reales:** la clave de colaborador no puede eliminar nada; el servidor lo rechaza y devuelve el registro. El código de colaborador solo lleva esa clave.
+- **Textos:** todo lo que llega de fuera (sincronización, importaciones, respaldos) se limpia y valida (tipos, largos, sin etiquetas HTML, solo URLs de Google Apps Script). En la hoja de Google todo se escribe como texto y el CSV neutraliza fórmulas (`=`, `+`, `-`, `@`).
+- **Script:** `@OnlyCurrentDoc` (solo accede a su hoja), pausa de 5 min tras 20 intentos con clave incorrecta, límites de tamaño y fechas.
+- **CSP:** `index.html` limita a qué sitios puede conectarse la app (solo Google Apps Script, Google Sheets, EmailJS y ella misma).
+- **Cambiar claves:** 🔄 → "Cambiar las claves del script" (útil al perder un celular o al terminar el evento).
+
+### Actualizar el script de Google
+Pega el nuevo código, reemplaza las 2 líneas de claves (o usa 🔄 → Cambiar las claves), y luego **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar** (la URL no cambia).
+Como v3 limita el permiso a la hoja (`@OnlyCurrentDoc`), Google puede pedir autorizar de nuevo: en el editor, elige la función `doGet`, pulsa **Ejecutar** y acepta.

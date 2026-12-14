@@ -46,17 +46,37 @@ const Sync = {
     if (this.onState) this.onState();
   },
 
-  _newState(url, key, id) {
-    return { url, key, id, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], role: 'admin', dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), evHash: '', evUpdatedAt: 0, since: 0 };
+  _newState(url, key, id, ckey) {
+    this._keyBad = false;
+    return { url, key, ckey: ckey || '', id, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], role: 'admin', dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), evHash: '', evUpdatedAt: 0, since: 0 };
   },
 
   // Dispositivo "principal": activa la sincronización con la URL y clave del script.
-  enable(url, key) {
-    url = (url || '').trim(); key = (key || '').trim();
-    if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(url)) throw new Error('La URL debe terminar en /exec (la que da Apps Script al implementar).');
-    if (!key) throw new Error('Escribe la clave que pusiste en el script.');
+  enable(url, key, ckey) {
+    url = (url || '').trim(); key = (key || '').trim(); ckey = (ckey || '').trim();
+    if (!Safe.validScriptUrl(url)) throw new Error('La URL debe ser la de tu script de Google (https://script.google.com/…/exec).');
+    if (!Safe.strongKey(key)) throw new Error('La clave de administrador debe tener al menos 16 caracteres. Usa el botón "Generar claves".');
+    if (!Safe.strongKey(ckey)) throw new Error('La clave de colaborador debe tener al menos 16 caracteres. Usa el botón "Generar claves".');
+    if (key === ckey) throw new Error('La clave de administrador y la de colaborador deben ser distintas.');
     const id = 'sy' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    DB.load().sync = this._newState(url, key, id);
+    const old = DB.load().sync;
+    const st = this._newState(url, key, id, ckey);
+    if (old) {
+      // conserva el historial local y lo sube; lo que ya existe se sube sin volver a registrarlo como "agregado"
+      st.log = (old.log || []).slice();
+      st.log.forEach(e => { e.dev = st.dev; st.pending['l:' + e.id] = e.ts; });
+      st.hashes = Object.assign({}, old.hashes);
+      st.meta = Object.assign({}, old.meta);
+      const now = Date.now();
+      const d = DB.load();
+      d.guests.concat(d.tables).forEach(r => { if (!r.updatedAt) r.updatedAt = now; });
+      // pendiente = misma fecha que el registro, para que al subirlo quede como "ya enviado" y no se reenvíe en cada revisión
+      const byKey = {};
+      d.guests.forEach(g => { byKey['g:' + g.id] = g; });
+      d.tables.forEach(t => { byKey['t:' + t.id] = t; });
+      Object.keys(st.hashes).forEach(k => { st.pending[k] = byKey[k] ? byKey[k].updatedAt : now; });
+    }
+    DB.load().sync = st;
     try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
     DB.save();           // _stamp marca todo lo existente como pendiente de subir
     this.start();
@@ -64,24 +84,30 @@ const Sync = {
   },
 
   // Código para pegar en los otros dispositivos
-  // role: 'admin' | 'collab'. Un colaborador solo puede generar códigos de colaborador.
+  // role: 'admin' | 'collab'. El código de colaborador lleva SOLO la clave de colaborador (el servidor no deja borrar con ella).
   code(role) {
     const s = this.cfg();
     if (!s) return '';
-    const r = (s.role === 'collab' || role === 'collab') ? 'c' : 'a';
-    const o = { u: s.url, k: s.key, i: s.id, n: DB.event.name || '', r };
-    return 'EV1.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+    const collab = (s.role === 'collab' || role === 'collab');
+    const o = { u: s.url, i: s.id, n: DB.event.name || '', r: collab ? 'c' : 'a' };
+    if (collab) o.k = s.ckey || s.key;            // un dispositivo colaborador solo conoce su clave
+    else { o.k = s.key; if (s.ckey) o.c = s.ckey; }
+    return 'EV2.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
   },
 
   // Otro dispositivo: crea un evento local enlazado y descarga todo
   join(code) {
     let o;
     try {
-      o = JSON.parse(decodeURIComponent(escape(atob((code || '').trim().replace(/^EV1\./, '')))));
+      o = JSON.parse(decodeURIComponent(escape(atob((code || '').trim().replace(/^EV[12]\./, '')))));
     } catch (e) { throw new Error('Código inválido. Cópialo completo desde el otro dispositivo.'); }
-    if (!o || !o.u || !o.k || !o.i) throw new Error('Código inválido.');
-    DB.createEvent(o.n || 'Evento compartido');
-    const st = this._newState(o.u, o.k, o.i);
+    if (!o || typeof o !== 'object' || !o.u || !o.k || !o.i) throw new Error('Código inválido.');
+    const legacy = /^EV1\./.test((code || '').trim());
+    if (!Safe.validScriptUrl(o.u)) throw new Error('El código apunta a una dirección que no es de Google Apps Script. No se usó por seguridad.');
+    if (!Safe.id(o.i)) throw new Error('Código inválido.');
+    if (!legacy && !Safe.strongKey(o.k)) throw new Error('Código inválido (clave demasiado corta).');
+    DB.createEvent(Safe.text(o.n, 100) || 'Evento compartido');
+    const st = this._newState(o.u, String(o.k), o.i, o.r === 'c' ? '' : String(o.c || ''));
     st.role = o.r === 'c' ? 'collab' : 'admin';
     DB.load().sync = st;
     try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
@@ -91,8 +117,36 @@ const Sync = {
     this.syncNow();
   },
 
+  // Cambiar las claves (solo administrador). Primero comprueba que el script ya tiene las claves nuevas.
+  async setKeys(adminKey, collabKey) {
+    const s = this.cfg();
+    if (!s) throw new Error('La sincronización no está activa.');
+    if (s.role === 'collab') throw new Error('Solo el administrador puede cambiar las claves.');
+    adminKey = (adminKey || '').trim(); collabKey = (collabKey || '').trim();
+    if (!Safe.strongKey(adminKey) || !Safe.strongKey(collabKey)) throw new Error('Cada clave debe tener al menos 16 caracteres. Usa "Generar claves".');
+    if (adminKey === collabKey) throw new Error('Las dos claves deben ser distintas.');
+    const probe = async key => {
+      const r = await this._fetchJson(s, JSON.stringify({ key, id: s.id, since: Date.now() + 1e9, recs: [] }));
+      return r;
+    };
+    let a, c;
+    try { a = await probe(adminKey); c = await probe(collabKey); }
+    catch (e) { throw new Error('No se pudo comprobar con el script (¿hay internet?).'); }
+    if (!a.ok || a.role !== 'admin') throw new Error('El script todavía no tiene la clave de administrador nueva. Pégala en el script, guarda y crea una nueva versión de la implementación.');
+    if (!c.ok || c.role !== 'colab') throw new Error('El script todavía no tiene la clave de colaborador nueva. Revisa la segunda línea del script.');
+    const cur = DB.load().sync;
+    cur.key = adminKey; cur.ckey = collabKey;
+    this._keyBad = false;
+    DB.save({ noStamp: true });
+    this._setState('ok', '');
+    this.syncNow(true);
+  },
+
   disable() {
-    delete DB.load().sync;
+    // Vuelve al modo local: conserva el historial en este dispositivo
+    const s = DB.load().sync;
+    const keep = { local: true, hashes: s.hashes || {}, tomb: {}, pending: {}, meta: s.meta || {}, log: s.log || [], evHash: s.evHash, evUpdatedAt: 0, since: 0, dev: s.dev };
+    DB.load().sync = keep;
     DB.save({ noStamp: true });
     this.stop();
     this._setState('off', '');
@@ -130,8 +184,10 @@ const Sync = {
 
   // Si ya hay una sincronización en curso, no se descarta: se espera y se repite una vez más
   // (así el botón "Sincronizar ahora" nunca falla solo por coincidir con una automática).
-  syncNow() {
+  syncNow(manual) {
     if (!this.cfg()) return Promise.resolve(false);
+    // Si el script rechazó la clave, no se insiste solo (evita llenar el contador de intentos fallidos)
+    if (this._keyBad && !manual) return Promise.resolve(false);
     if (this._p) { this._again = true; return this._p; }
     this._p = (async () => {
       let r;
@@ -194,6 +250,12 @@ const Sync = {
       const cur = DB.load().sync;
       if (!cur || cur.id !== s.id) return false;
       sent.forEach(([key, u]) => { if (cur.pending[key] <= u) delete cur.pending[key]; });
+      // El servidor manda: su rol y su versión mandan sobre lo que diga la pantalla
+      this._keyBad = false;
+      cur.srvV = Number(json.v) || 1;
+      if (json.role === 'colab' && cur.role !== 'collab') cur.role = 'collab';
+      let deniedN = 0;
+      (json.denied || []).forEach(k => { if (typeof k === 'string') { delete cur.tomb[k]; delete cur.pending[k]; deniedN++; } });
       const firstPull = !cur.since;
       const changed = this._apply(json.recs || [], cur);
       const incoming = firstPull ? [] : (this._incoming || []);
@@ -201,6 +263,7 @@ const Sync = {
       DB.save({ noStamp: true });
       const wasDown = !!this.downSince;
       this._setState('ok', '');
+      if (deniedN && this.onNotice) this.onNotice('Solo el administrador puede eliminar: se restauraron ' + deniedN + ' registro(s)');
       if (wasDown && this.onNotice) this.onNotice(recs.length ? `Reconectado: se subieron ${recs.length} cambio(s)` : 'Reconectado: todo al día');
       if (changed) this.lastActivity = Date.now();
       if (changed && this.onApplied) this.onApplied();
@@ -209,7 +272,12 @@ const Sync = {
     } catch (e) {
       console.warn('Sync:', e);
       const msg = String(e.message || e);
-      this._setState('error', /Failed to fetch|NetworkError|Load failed/i.test(msg) ? 'No se pudo conectar con Google (¿sin internet?)' : msg);
+      if (/Clave incorrecta/i.test(msg)) {
+        this._keyBad = true;
+        this._setState('error', 'La clave ya no es válida (¿se cambió en el script?). Pide al administrador un código nuevo y únete de nuevo.');
+      } else {
+        this._setState('error', /Failed to fetch|NetworkError|Load failed/i.test(msg) ? 'No se pudo conectar con Google (¿sin internet?)' : msg);
+      }
       return false;
     } finally {
       this.busy = false;
@@ -222,6 +290,31 @@ const Sync = {
     let changed = false;
     const order = { e: 0, t: 1, g: 2, l: 3 };
     this._incoming = [];
+    if (!Array.isArray(recs)) return false;
+    // Todo lo que llega de fuera se valida: tipo, id, fecha razonable y textos limpios y con largo máximo.
+    // Lo que no pasa la validación se descarta; nunca se guarda el registro "crudo".
+    const maxU = Date.now() + 10 * 60 * 1000;
+    const clean = [];
+    recs.forEach(r => {
+      if (!r || typeof r !== 'object' || order[r.t] === undefined) return;
+      const u = Number(r.u);
+      if (!isFinite(u) || u <= 0) return;
+      const o = { t: r.t, u: Math.min(u, maxU), d: r.d ? 1 : 0 };
+      if (r.t === 'e') {
+        if (o.d) return;
+        o.id = 'e'; o.j = Safe.rec('e', r.j);
+      } else {
+        o.id = Safe.id(r.id);
+        if (!o.id) return;
+        if (o.d) { if (r.t === 'l') return; }
+        else {
+          o.j = Safe.rec(r.t, r.j);
+          if (!o.j || o.j.id !== o.id) return;
+        }
+      }
+      clean.push(o);
+    });
+    recs = clean;
     recs.sort((a, b) => order[a.t] - order[b.t]);
     recs.forEach(r => {
       if (r.t === 'e') {

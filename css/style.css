@@ -462,7 +462,7 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
 .toast{
   position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
   background:var(--gold);color:var(--ink);padding:10px 10px 10px 18px;border-radius:999px;font-size:13.5px;
-  font-weight:600;box-shadow:var(--shadow);z-index:60;display:flex;align-items:center;gap:10px;max-width:90vw;
+  font-weight:600;box-shadow:var(--shadow);z-index:90;display:flex;align-items:center;gap:10px;max-width:90vw;
 }
 .toast-undo{
   background:var(--ink);color:var(--gold-soft);border:none;border-radius:999px;
@@ -615,3 +615,12 @@ button.stat:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.3), 
 .act-badge.hidden{display:none}
 .switch-row{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:14px;color:var(--paper-dim);cursor:pointer}
 .switch-row input{width:20px;height:20px;accent-color:var(--gold);flex-shrink:0}
+
+/* Ventanas de confirmación centradas */
+.modal.modal-center{align-items:center;padding:16px}
+.modal.modal-center .modal-card{border-radius:20px;border:1px solid rgba(201,161,90,.3);max-width:420px;padding-bottom:22px}
+#modalUncheck .chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
+#modalUncheck input{margin-top:0}
+
+#modalUncheck{z-index:80}
+.help-tpl{white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.25);border:1px dashed rgba(201,161,90,.35);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:13px;line-height:1.45;color:var(--paper);margin:0 0 10px;user-select:text}

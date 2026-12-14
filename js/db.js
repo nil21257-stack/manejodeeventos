@@ -163,7 +163,20 @@ const DB = {
       if (t.etiqueta === undefined) t.etiqueta = '';
       if (t.tipo === undefined) t.tipo = 'mesa'; // 'mesa' (redonda, con capacidad) | 'fila' (asientos numerados, sin mesa física)
     });
+    if (!this._data.sync) this._seedLocalState();
     return this._data;
+  },
+
+  // Historial local: sin sincronización también se registra la actividad (y las notas) en este dispositivo.
+  // Es un estado "local" (sin id): no se sube a ningún lado hasta que se active la sincronización.
+  _seedLocalState() {
+    const d = this._data;
+    const s = { local: true, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], evHash: '', evUpdatedAt: 0, since: 0,
+      dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+    d.guests.forEach(g => { const k = 'g:' + g.id; s.hashes[k] = this._hashRec(g); s.meta[k] = { n: g.nombre, m: g.mesa, l: !!g.llego }; });
+    d.tables.forEach(t => { const k = 't:' + t.id; s.hashes[k] = this._hashRec(t); s.meta[k] = { n: t.name }; });
+    d.sync = s;
+    s.evHash = this._evHash();
   },
 
   _defaults() {
@@ -175,7 +188,7 @@ const DB = {
   _stamp() {
     const d = this._data;
     const s = d && d.sync;
-    if (!s || !s.id) return;
+    if (!s) return;
     if (!s.meta) s.meta = {};
     if (!s.log) s.log = [];
     if (!s.dev) s.dev = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -192,7 +205,7 @@ const DB = {
           const name = t === 'g' ? r.nombre : r.name;
           let ev = { k: 'edit', kind: t, name };
           if (!prev && !s.hashes[key]) ev = { k: 'add', kind: t, name };
-          else if (prev && t === 'g' && prev.l !== r.llego) ev = { k: r.llego ? 'llego' : 'nollego', kind: t, name };
+          else if (prev && t === 'g' && prev.l !== r.llego) ev = { k: r.llego ? 'llego' : 'nollego', kind: t, name, extra: (!r.llego && this._uncheckNote && this._uncheckNote.id === r.id) ? this._uncheckNote.note : '' };
           else if (prev && t === 'g' && prev.m !== r.mesa) ev = { k: 'move', kind: t, name, extra: r.mesa || 'sin mesa/fila' };
           else if (prev && prev.n !== name) ev = { k: 'rename', kind: t, name, extra: prev.n };
           evs.push(ev);
@@ -221,6 +234,7 @@ const DB = {
       s.pending['e:e'] = now;
     }
     if (evs.length) this._logEvents(s, evs, now);
+    if (!s.id) { s.pending = {}; s.tomb = {}; } // modo local: nada que subir
   },
 
   _logEvents(s, evs, now) {
@@ -247,7 +261,7 @@ const DB = {
           add: e.kind === 't' ? `creó la mesa/fila ${q(e.name)}` : `agregó a ${q(e.name)}`,
           del: e.kind === 't' ? `eliminó la mesa/fila ${q(e.name)}` : `eliminó a ${q(e.name)}`,
           llego: `marcó la llegada de ${q(e.name)}`,
-          nollego: `quitó la llegada de ${q(e.name)}`,
+          nollego: `quitó la llegada de ${q(e.name)}` + (e.extra ? ` — ${e.extra}` : ''),
           move: `movió a ${q(e.name)} a ${e.extra}`,
           rename: `cambió ${o}${q(e.extra || '')} a ${q(e.name)}`,
           edit: e.kind === 't' ? `editó la mesa/fila ${q(e.name)}` : `editó a ${q(e.name)}`,
@@ -358,18 +372,18 @@ const DB = {
     extra = extra || {};
     const g = {
       id: newId('g'),
-      nombre: nombre.trim(),
-      mesa: (mesa || '').trim(),
+      nombre: Safe.text(nombre, 120) || 'Invitado',
+      mesa: Safe.text(mesa, 60),
       llego: !!llego,
-      titulo: (titulo || '').trim(),
-      nota: (nota || '').trim(),
+      titulo: Safe.text(titulo, 30),
+      nota: Safe.multiline(nota, 500),
       confirmado: confirmado || '',
-      correo: (extra.correo || '').trim(),
-      telefono: (extra.telefono || '').trim(),
-      ocupacion: (extra.ocupacion || '').trim(),
+      correo: Safe.text(extra.correo, 120),
+      telefono: Safe.text(extra.telefono, 40),
+      ocupacion: Safe.text(extra.ocupacion, 80),
       acompanante: extra.acompanante || '',
-      categoria: (extra.categoria || '').trim(),
-      asiento: (extra.asiento || '').toString().trim(),
+      categoria: Safe.text(extra.categoria, 40),
+      asiento: Safe.text(extra.asiento, 20),
       companionId: null,
       companionOf: extra.companionOf || null
     };
@@ -404,12 +418,14 @@ const DB = {
     this.save();
   },
 
-  toggleCheckin(id) {
+  // note: motivo opcional al quitar la llegada; queda en el historial de actividad
+  toggleCheckin(id, note) {
     const g = this.guests.find(x => x.id === id);
     if (!g) return;
     g.llego = !g.llego;
     g.llegoAt = g.llego ? Date.now() : null; // hora de llegada (para estadísticas)
-    this.save();
+    this._uncheckNote = (!g.llego && note) ? { id, note: String(note).trim().slice(0, 80) } : null;
+    try { this.save(); } finally { this._uncheckNote = null; }
     return g.llego;
   },
 
@@ -454,7 +470,7 @@ const DB = {
   },
 
   addTable(name, capacidad, etiqueta, tipo) {
-    const n = name.trim();
+    const n = Safe.text(name, 60);
     if (!n) return null;
     const existing = this.tables.find(t => t.name.toLowerCase() === n.toLowerCase());
     if (existing) return existing;
@@ -512,7 +528,9 @@ const DB = {
   restoreBackup(obj) {
     if (!obj || !Array.isArray(obj.guests) || !Array.isArray(obj.tables)) throw new Error('Archivo de respaldo inválido');
     const sync = this.load().sync;
-    const data = { event: obj.event || { name: 'Mi evento', date: '' }, guests: obj.guests, tables: obj.tables };
+    // El archivo puede venir de cualquier parte: se limpia y valida cada registro antes de guardarlo
+    const data = Safe.data(obj);
+    if (!data.event.name) data.event.name = 'Mi evento';
     if (sync) data.sync = sync;
     this._data = null;
     localStorage.setItem(dataKey(this.activeEventId), JSON.stringify(data));

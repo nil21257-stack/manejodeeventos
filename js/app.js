@@ -87,13 +87,14 @@
     }
 
     li.innerHTML = `
-      <div class="guest-avatar ${g.llego ? 'checked' : ''}" title="Marcar llegada">${g.llego ? '✓' : (initials(g.nombre) || '?')}</div>
+      <div class="guest-avatar ${g.llego ? 'checked' : ''}" title="Marcar llegada"></div>
       <div class="guest-info">
         <div class="guest-name"></div>
         <div class="guest-table ${g.mesa ? '' : 'unassigned'}"></div>
         <div class="guest-badges"></div>
       </div>
       <span class="chevron">›</span>`;
+    li.querySelector('.guest-avatar').textContent = g.llego ? '✓' : (initials(g.nombre) || '?');
     li.querySelector('.guest-name').textContent = (isCompanion ? '↳ ' : '') + (isAutoCompanionName(g) ? 'Acompañante' : (g.titulo ? `${g.titulo} ${g.nombre}` : g.nombre));
     const mesaTexto = (g.mesa || 'Sin mesa/fila asignada') + (g.asiento ? ` · Asiento ${g.asiento}` : '') + (g.nota ? ' 📝' : '');
     li.querySelector('.guest-table').textContent = mesaTexto;
@@ -127,12 +128,37 @@
     if (!g.llego) li.querySelector('.guest-avatar').style.background = avatarColor(g.nombre);
     li.querySelector('.guest-avatar').addEventListener('click', ev => {
       ev.stopPropagation();
-      DB.toggleCheckin(g.id);
-      if (onCheckinToggle) onCheckinToggle(); else renderAll();
+      requestToggleCheckin(g, () => { if (onCheckinToggle) onCheckinToggle(); else renderAll(); });
     });
     li.addEventListener('click', () => openGuestModal(g.id));
     return li;
   }
+
+  // Marcar llegada: un toque. Quitarla: pide confirmación y permite dejar una nota (queda en la actividad).
+  let uncheckPending = null;
+  function requestToggleCheckin(g, done) {
+    if (!g.llego) { done(DB.toggleCheckin(g.id)); return; }
+    uncheckPending = { id: g.id, done };
+    $('#uncheckText').textContent = `¿Quitar la llegada de "${g.nombre}"?`;
+    $('#uncheckNote').value = '';
+    $$('#uncheckChips .move-chip').forEach(c => c.classList.remove('selected'));
+    $('#modalUncheck').classList.remove('hidden');
+  }
+  $$('#uncheckChips .move-chip').forEach(chip => chip.addEventListener('click', () => {
+    $$('#uncheckChips .move-chip').forEach(c => c.classList.remove('selected'));
+    chip.classList.add('selected');
+    $('#uncheckNote').value = chip.dataset.note;
+    if (!chip.dataset.note) $('#uncheckNote').focus();
+  }));
+  $('#btnUncheckCancel').addEventListener('click', () => { uncheckPending = null; $('#modalUncheck').classList.add('hidden'); });
+  $('#btnUncheckOk').addEventListener('click', () => {
+    const p = uncheckPending;
+    uncheckPending = null;
+    $('#modalUncheck').classList.add('hidden');
+    if (!p) return;
+    const r = DB.toggleCheckin(p.id, $('#uncheckNote').value);
+    p.done(r);
+  });
 
   function applyFilter(guests) {
     switch (currentFilter) {
@@ -636,8 +662,8 @@
   $('#btnGenerateCsv').addEventListener('click', async () => {
     $('#modalShareOptions').classList.add('hidden');
     const csvEscape = v => {
-      const s = String(v ?? '');
-      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      const s = Safe.cell(v); // evita que Excel/Sheets lo interpreten como fórmula
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const siNoTexto = v => v === 'si' ? 'Sí' : v === 'no' ? 'No' : '';
     const rows = [['Nombre', 'Título', 'Mesa/Fila', 'Asiento', 'Categoría', 'Correo', 'WhatsApp', 'Ocupación', 'Acompañante', 'Es acompañante de', 'Confirmado', 'Llegó', 'Nota']];
@@ -1136,9 +1162,7 @@
     toast(`${removed} duplicado${removed === 1 ? '' : 's'} quitado${removed === 1 ? '' : 's'}`);
   });
 
-  function escapeAttr(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  }
+  function escapeAttr(s) { return Safe.esc(s); }
 
   $('#btnConfirmImport').addEventListener('click', () => {
     const rows = pendingImportRows.filter(r => !r._removed && r.nombre && r.nombre.trim());
@@ -1233,15 +1257,16 @@
       btn.classList.toggle('done', !!g.llego);
       const toggle = ev => {
         ev.stopPropagation();
-        const nowArrived = DB.toggleCheckin(g.id);
-        if (nowArrived && $('#receptionSearch').value.trim()) {
-          // flujo rápido: limpia la búsqueda y deja listo para el siguiente invitado
-          $('#receptionSearch').value = '';
-          renderReceptionList();
-          $('#receptionSearch').focus();
-        } else {
-          renderReceptionList();
-        }
+        requestToggleCheckin(g, nowArrived => {
+          if (nowArrived && $('#receptionSearch').value.trim()) {
+            // flujo rápido: limpia la búsqueda y deja listo para el siguiente invitado
+            $('#receptionSearch').value = '';
+            renderReceptionList();
+            $('#receptionSearch').focus();
+          } else {
+            renderReceptionList();
+          }
+        });
       };
       btn.addEventListener('click', toggle);
       li.addEventListener('click', toggle);
@@ -1445,6 +1470,11 @@
     if (on) {
       const collab = Sync.role() === 'collab';
       $('#btnSyncCodeAdmin').classList.toggle('hidden', collab);
+      $('#syncKeysBox').classList.toggle('hidden', collab);
+      const cfg = Sync.cfg();
+      $('#syncScriptWarn').textContent = (!collab && cfg && cfg.srvV !== undefined && cfg.srvV < 3)
+        ? '⚠ Tu script es de una versión anterior: los roles solo se aplican en pantalla y las claves no son estrictas. Actualízalo (Copiar código del script) y cambia las claves aquí abajo.'
+        : '';
       $('#syncRoleHint').textContent = collab
         ? 'Rol: colaborador (puede agregar, editar y marcar llegadas, pero no eliminar).'
         : 'Rol: administrador. El código de colaborador no permite eliminar invitados ni mesas/filas.';
@@ -1463,14 +1493,36 @@
     try { await navigator.clipboard.writeText(t); return true; }
     catch (e) { prompt('Copia este texto:', t); return false; }
   }
-  $('#btnCopyScript').addEventListener('click', async () => {
+  const copyScript = async () => {
     try {
       const txt = await (await fetch('apps-script/Codigo.gs')).text();
       if (await copyText(txt)) toast('Código del script copiado');
     } catch (e) { toast('No se pudo cargar el script (¿sin conexión?)'); }
+  };
+  $('#btnCopyScript').addEventListener('click', copyScript);
+  $('#btnCopyScript2').addEventListener('click', copyScript);
+  const keyLines = (a, c) => `const CLAVE_ADMIN = '${a}';\nconst CLAVE_COLAB = '${c}';`;
+  function genKeysInto(aSel, cSel) { $(aSel).value = Safe.randomKey(24); $(cSel).value = Safe.randomKey(24); }
+  async function copyKeyLines(aSel, cSel) {
+    const a = $(aSel).value.trim(), c = $(cSel).value.trim();
+    if (!Safe.strongKey(a) || !Safe.strongKey(c)) { toast('Primero toca "Generar claves"'); return; }
+    if (await copyText(keyLines(a, c))) toast('Copiadas. Reemplaza esas 2 líneas en el script.');
+  }
+  $('#btnGenKeys').addEventListener('click', () => { genKeysInto('#syncKey', '#syncCKey'); toast('Claves generadas. Ahora toca "Copiar las 2 líneas".'); });
+  $('#btnCopyKeyLines').addEventListener('click', () => copyKeyLines('#syncKey', '#syncCKey'));
+  $('#btnGenNewKeys').addEventListener('click', () => { genKeysInto('#newAdminKey', '#newCollabKey'); toast('Claves generadas. Ahora toca "Copiar las 2 líneas".'); });
+  $('#btnCopyNewKeyLines').addEventListener('click', () => copyKeyLines('#newAdminKey', '#newCollabKey'));
+  $('#btnApplyKeys').addEventListener('click', async () => {
+    try {
+      toast('Comprobando con el script…');
+      await Sync.setKeys($('#newAdminKey').value, $('#newCollabKey').value);
+      $('#newAdminKey').value = ''; $('#newCollabKey').value = '';
+      renderSyncUI();
+      toast('Claves cambiadas. Genera códigos nuevos para los demás dispositivos.');
+    } catch (e) { toast(e.message); }
   });
   $('#btnSyncEnable').addEventListener('click', () => {
-    try { Sync.enable($('#syncUrl').value, $('#syncKey').value); }
+    try { Sync.enable($('#syncUrl').value, $('#syncKey').value, $('#syncCKey').value); }
     catch (e) { toast(e.message); return; }
     renderSyncUI();
     toast('Sincronización activada. Copia el código para tus otros dispositivos.');
@@ -1484,7 +1536,7 @@
   });
   $('#btnSyncCodeAdmin').addEventListener('click', async () => { if (await copyText(Sync.code('admin'))) toast('Código de administrador copiado'); });
   $('#btnSyncCodeCollab').addEventListener('click', async () => { if (await copyText(Sync.code('collab'))) toast('Código de colaborador copiado'); });
-  $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'sin conexión o cambio de evento')); });
+  $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(true); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'sin conexión o cambio de evento')); });
   $('#btnSyncOff').addEventListener('click', () => {
     if (confirm('Este dispositivo dejará de sincronizar (los datos locales se conservan y los demás dispositivos siguen igual).')) { Sync.disable(); renderSyncUI(); }
   });
@@ -1534,7 +1586,6 @@
   }
   function renderActBadge() {
     const on = !!Sync.cfg();
-    $('#btnActivity').classList.toggle('hidden', !on);
     const b = $('#actBadge');
     const n = on ? unseenCount() : 0;
     b.textContent = n > 99 ? '99+' : String(n);

@@ -341,9 +341,19 @@ window.Extras = (() => {
     ['Mesas y filas', `<p>Una <b>mesa</b> es redonda con capacidad; una <b>fila</b> tiene asientos numerados. Toca una para ver sus invitados, buscarlos, moverlos o compartirlos. Si una mesa está llena, la app avisa.</p><p>En <b>Salón</b> ves las mesas dibujadas con colores: gris vacía, dorado con lugares, verde llena, rojo con sobrecupo. Con <b>Acomodar mesas</b> las arrastras para que se parezcan a tu salón.</p>`],
     ['Modo recepción', `<p>Pensado para la puerta. Escribe el nombre, toca <b>Llegó</b> y la búsqueda se limpia sola para el siguiente. Los que faltan salen primero, y arriba ves el avance. También muestra la mesa y la nota de cada invitado.</p>`],
     ['Estadísticas', `<p>En la pantalla de Invitados, toca <b>📊 Estadísticas</b>: llegadas por hora, por categoría y por mesa, mesas con lugares libres y la lista de quién falta.</p>`],
-    ['Sincronizar dispositivos', `<p>Botón <b>🔄</b>: permite usar la misma lista en varios celulares mediante un script gratis de tu cuenta de Google. El primer dispositivo activa la sincronización y copia un código; los demás se unen pegándolo. Hay rol administrador (puede borrar) y colaborador (no puede). En <b>📜 Ver actividad</b> verás quién hizo qué.</p><p>Sin internet todo sigue funcionando; al reconectar se ponen al día. El puntito del botón: verde = al día, amarillo = sincronizando, rojo = error, gris = sin conexión.</p>`],
+    ['Sincronizar dispositivos', `<p>Botón <b>🔄</b>: permite usar la misma lista en varios celulares mediante un script gratis de tu cuenta de Google. El primer dispositivo activa la sincronización y copia un código; los demás se unen pegándolo. Hay rol administrador (puede borrar) y colaborador (no puede; el servidor también se lo impide).</p><p>El botón <b>📜</b> muestra la actividad (quién hizo qué y cuándo). Funciona también sin sincronizar: en ese caso solo muestra lo hecho en este dispositivo. Al quitar la llegada de un invitado, la app pide confirmación y deja escribir una nota que queda en la actividad.</p><p>Sin internet todo sigue funcionando; al reconectar se ponen al día. El puntito del botón: verde = al día, amarillo = sincronizando, rojo = error, gris = sin conexión.</p>`],
     ['Compartir, PDF y tarjetas', `<p>En <b>⚙ Ajustes → Compartir / Exportar</b>: resumen en PDF, <b>letreros de mesa</b> (una hoja grande por mesa), <b>tarjetas de puesto</b> (una por invitado, para recortar) y CSV.</p>`],
     ['Respaldo', `<p><b>⚙ Ajustes → Exportar respaldo</b> descarga un archivo con todo el evento. Con <b>Restaurar respaldo</b> lo recuperas (reemplaza los datos de ese evento). La app te recuerda hacer respaldo, más seguido cuando el evento está cerca.</p>`],
+    ['Seguridad y claves', `<p>El script de sincronización tiene <b>dos claves</b>: la de <b>administrador</b> (puede todo) y la de <b>colaborador</b> (agrega, edita y marca llegadas, pero el servidor no le deja eliminar). Al crear la sincronización usa <b>🎲 Generar claves</b>: son largas y aleatorias a propósito.</p><p><b>Buenas costumbres:</b><br>• Da el código de <b>colaborador</b> a quien ayuda; el de administrador solo a quien de verdad lo necesite.<br>• No reenvíes el CSV, el PDF ni el respaldo por chats de grupo: tienen todos los datos.<br>• Si pierdes un celular o termina el evento: <b>🔄 → Cambiar las claves del script</b> (los códigos viejos dejan de servir) y después borra en la hoja de Google la pestaña que empieza por <code>sync_</code>.<br>• Activa la verificación en dos pasos en tu cuenta de Google y en la de GitHub.<br>• Si un nombre muestra un apóstrofe delante (por ejemplo <code>'=algo</code>), es una protección: evita que Excel o Sheets lo traten como fórmula.</p>`],
+    ['Privacidad de tus invitados (plantilla)', `<p>Los nombres, teléfonos y correos son datos personales. Pide solo lo necesario, evita datos sensibles (salud, religión) salvo que de verdad hagan falta y avisa para qué se usan. Copia y adapta este texto para la invitación, el formulario o el mensaje de WhatsApp:</p><pre id="privTpl" class="help-tpl">Aviso de privacidad — [Nombre del evento]
+
+Para organizar este evento (confirmar tu asistencia, asignarte mesa y atenderte ese día) usamos los datos que nos compartes: tu nombre, [teléfono / WhatsApp / correo] y, si nos lo indicas, [alguna necesidad especial que debamos tener en cuenta].
+
+Solo los ve el equipo organizador. No los vendemos ni los usamos para otra cosa. Los guardaremos hasta [fecha, por ejemplo 30 días después del evento] y luego los eliminaremos.
+
+Si quieres corregir o borrar tus datos, escríbenos a [tu contacto] y lo haremos.
+
+Al enviarnos tus datos aceptas este uso.</pre><button class="btn-ghost full" type="button" data-copy="privTpl">📋 Copiar texto</button><p class="hint" style="margin-top:8px;">Es una plantilla, no asesoría legal. En República Dominicana aplica la ley 172-13 de protección de datos personales: conviene que un abogado la revise para tu caso.</p>`],
     ['Instalar y actualizar', `<p>Instálala desde el menú del navegador ("Agregar a pantalla de inicio"). Cuando hay una versión nueva, <b>cierra la app por completo y ábrela dos veces</b>. Si algo sigue viéndose viejo, borra los datos del sitio (haz un respaldo antes).</p>`],
     ['Problemas comunes', `<p><b>El PDF sale mal ordenado:</b> asegúrate de que tenga texto seleccionable (no una foto).<br><b>El punto de sincronización está rojo:</b> toca 🔄 para ver el motivo (URL o clave, o sin internet).<br><b>No puedo borrar:</b> tu dispositivo es colaborador; pide a un administrador.</p>`]
   ];
@@ -358,6 +368,14 @@ window.Extras = (() => {
       d.appendChild(el('summary', '', t));
       const c = el('div', 'help-content'); c.innerHTML = html; d.appendChild(c);
       body.appendChild(d);
+    });
+    body.addEventListener('click', async ev => {
+      const b = ev.target.closest('[data-copy]');
+      if (!b) return;
+      const src = document.getElementById(b.dataset.copy);
+      if (!src) return;
+      try { await navigator.clipboard.writeText(src.textContent); toast('Texto copiado'); }
+      catch (e) { prompt('Copia este texto:', src.textContent); }
     });
   }
 
