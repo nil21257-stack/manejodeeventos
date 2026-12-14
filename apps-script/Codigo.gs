@@ -1,14 +1,16 @@
 /** @OnlyCurrentDoc */
-// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 3
-// 1) Reemplaza las DOS claves de abajo por las que genera la app (botón "Generar claves" → "Copiar las 2 líneas").
+// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 4
+// 1) Reemplaza las TRES claves de abajo por las que genera la app (botón "Generar claves" → "Copiar las líneas de claves").
 //    Cada clave debe tener al menos 16 caracteres. La de colaborador NO puede eliminar nada.
+//    La de lectura (opcional) solo puede VER: nombre, mesa y si llegó (sin teléfonos, correos, notas ni historial).
 // 2) Implementar > Nueva implementación > Aplicación web.  Ejecutar como: Yo  |  Quién tiene acceso: Cualquier persona.
 // 3) Copia la URL (termina en /exec) y pégala en la app.
 // Para actualizar este script: Implementar > Administrar implementaciones > ✏️ > Versión: Nueva versión.
 const CLAVE_ADMIN = 'CAMBIA-CLAVE-ADMIN';
 const CLAVE_COLAB = 'CAMBIA-CLAVE-COLAB';
+const CLAVE_LECTURA = 'CAMBIA-CLAVE-LECTURA';
 
-const VERSION = 3;
+const VERSION = 4;
 const MAX_RECS = 5000;            // registros por petición
 const MAX_BODY = 4000000;         // caracteres por petición
 const MAX_FALLOS = 20;            // intentos con clave incorrecta antes de pausar
@@ -23,6 +25,14 @@ function fallos_(cache) {
   const n = Number(v[0]) || 0, t = Number(v[1]) || 0;
   if (!n || Date.now() - t > PAUSA_SEG * 1000) return { n: 0, t: Date.now() };
   return { n: n, t: t };
+}
+
+// Datos mínimos para la consulta: nombre, mesa y si llegó (nada de contacto ni notas)
+function reducir_(t, j) {
+  if (t === 'g') return { id: j.id, nombre: j.nombre, titulo: j.titulo || '', mesa: j.mesa || '', llego: !!j.llego, llegoAt: j.llegoAt || null };
+  if (t === 't') return { id: j.id, name: j.name, tipo: j.tipo || 'mesa', capacidad: j.capacidad == null ? null : j.capacidad };
+  if (t === 'e') return { name: j.name || '', date: j.date || '', hora: j.hora || '', lugar: j.lugar || '' };
+  return null;
 }
 
 function claveValida_(k) { return typeof k === 'string' && k.length >= 16 && !/^CAMBIA/i.test(k); }
@@ -46,6 +56,7 @@ function doPost(e) {
   let rol = null;
   if (req.key === CLAVE_ADMIN) rol = 'admin';
   else if (req.key === CLAVE_COLAB) rol = 'colab';
+  else if (claveValida_(CLAVE_LECTURA) && CLAVE_LECTURA !== CLAVE_ADMIN && CLAVE_LECTURA !== CLAVE_COLAB && req.key === CLAVE_LECTURA) rol = 'lectura';
   if (!rol) {
     const f = fallos_(cache);
     cache.put('bad', (f.n + 1) + '|' + f.t, PAUSA_SEG);
@@ -53,7 +64,8 @@ function doPost(e) {
   }
   if (!req.id || !/^[A-Za-z0-9_\-]{1,64}$/.test(String(req.id))) return out({ ok: false, error: 'Falta el id del evento' });
   const name = 'sync_' + String(req.id);
-  const recsIn = Array.isArray(req.recs) ? req.recs : [];
+  // SOLO LECTURA: el servidor ignora cualquier escritura que llegue con esta clave
+  const recsIn = rol === 'lectura' ? [] : (Array.isArray(req.recs) ? req.recs : []);
   if (recsIn.length > MAX_RECS) return out({ ok: false, error: 'Demasiados registros en una sola petición' });
 
   // RUTA RÁPIDA: si el cliente no envía cambios y en la memoria rápida consta que no hay nada
@@ -138,6 +150,10 @@ function doPost(e) {
       if (Number(r[4]) > since || forced.indexOf(key) > -1) {
         let j = null;
         try { j = r[5] ? JSON.parse(r[5]) : null; } catch (err) { j = null; }
+        if (rol === 'lectura') {
+          if (r[0] === 'l') return;               // el historial no se entrega
+          if (j) j = reducir_(r[0], j);           // solo lo imprescindible para consultar
+        }
         recs.push({ t: r[0], id: String(r[1]), u: Number(r[2]), d: Number(r[3]) ? 1 : 0, j: j });
       }
     });

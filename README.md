@@ -83,9 +83,12 @@ pediste.
 ## Sincronizar entre dispositivos (opcional)
 🔄 en la cabecera. Requiere un Google Apps Script propio (`apps-script/Codigo.gs`, versión 3):
 1. Pégalo en una hoja de Google (Extensiones → Apps Script).
-2. En la app toca **Generar claves** y **Copiar las 2 líneas**; reemplaza en el script las líneas `CLAVE_ADMIN` y `CLAVE_COLAB`. Cada clave debe tener 16+ caracteres (el script rechaza claves cortas o de ejemplo).
+2. En la app toca **Generar claves** y **Copiar las líneas**; reemplaza en el script las líneas `CLAVE_ADMIN`, `CLAVE_COLAB` y `CLAVE_LECTURA`. Cada clave debe tener 16+ caracteres (el script rechaza claves cortas o de ejemplo). La de lectura es opcional.
 3. Implementar → Aplicación web (ejecutar como: yo; acceso: cualquier persona) y pega la URL `/exec` en la app.
 4. En los demás dispositivos usa el código del evento. Gana el cambio más reciente por invitado/mesa.
+
+### Link de solo lectura (v45)
+`ver.html` es una página de consulta: con la clave de lectura (script v4) muestra el avance y quién llegó (solo nombre, mesa y llegada; sin contacto, notas ni historial) y nunca envía cambios. En 🔄 → **Copiar link de solo lectura**. El servidor ignora cualquier escritura con esa clave. Si el link se filtra, cambia la clave de lectura.
 
 ### Seguridad (v44)
 - **Roles reales:** la clave de colaborador no puede eliminar nada; el servidor lo rechaza y devuelve el registro. El código de colaborador solo lleva esa clave.

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0F3D3E">
+<title>Consulta de llegadas</title>
+<link rel="stylesheet" href="css/ver.css">
+</head>
+<body>
+<main id="setup" class="wrap hidden">
+  <h1>Consulta de llegadas</h1>
+  <p class="muted">Abre el enlace de solo lectura que te compartió el organizador. Si lo tienes copiado, pégalo aquí.</p>
+  <input id="codeInput" type="text" placeholder="Pega el enlace aquí" autocomplete="off">
+  <p id="setupErr" class="err hidden"></p>
+  <button id="btnOpen" type="button">Abrir</button>
+</main>
+
+<main id="app" class="wrap hidden">
+  <header class="top">
+    <div class="top-text">
+      <h1 id="evName">Evento</h1>
+      <p id="evMeta" class="muted"></p>
+    </div>
+    <span class="badge">Solo lectura</span>
+  </header>
+
+  <p id="banner" class="banner hidden" role="status"></p>
+
+  <section class="card">
+    <div class="prog-head"><span class="muted">Han llegado</span><span><strong id="nl">0</strong> de <span id="nt">0</span></span></div>
+    <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+    <div class="tiles">
+      <div class="tile"><span class="muted">Llegaron</span><strong id="tl">0</strong></div>
+      <div class="tile"><span class="muted">Faltan</span><strong id="tf">0</strong></div>
+      <div class="tile"><span class="muted">Mesas</span><strong id="tm">0</strong></div>
+    </div>
+  </section>
+
+  <input id="search" type="search" placeholder="Buscar invitado" autocomplete="off">
+  <div class="chips" id="chips">
+    <button type="button" data-f="todos" class="chip on">Todos</button>
+    <button type="button" data-f="si" class="chip">Llegaron</button>
+    <button type="button" data-f="no" class="chip">Faltan</button>
+  </div>
+  <ul id="list" class="list"></ul>
+  <p id="more" class="muted hidden"></p>
+
+  <footer class="foot">
+    <span id="upd" class="muted">Cargando…</span>
+    <span class="foot-btns">
+      <button type="button" id="btnRefresh" class="link">Actualizar</button>
+      <button type="button" id="btnExit" class="link">Salir</button>
+    </span>
+  </footer>
+  <p class="muted tiny">Solo se muestran nombres, mesa y si llegó. No se puede modificar nada desde aquí.</p>
+</main>
+
+<script src="js/safe.js"></script>
+<script src="js/ver.js"></script>
+</body>
+</html>

@@ -1469,12 +1469,18 @@
     $('#syncDeviceName').value = Sync.deviceName();
     if (on) {
       const collab = Sync.role() === 'collab';
+      const cfg0 = Sync.cfg();
       $('#btnSyncCodeAdmin').classList.toggle('hidden', collab);
       $('#syncKeysBox').classList.toggle('hidden', collab);
+      const hasView = !!(cfg0 && cfg0.rkey);
+      $('#btnSyncViewLink').classList.toggle('hidden', collab);
+      $('#syncViewHint').textContent = collab ? '' : (hasView
+        ? 'El link de solo lectura deja ver quién llegó y quién falta (nombre y mesa), sin modificar nada ni ver teléfonos o notas.'
+        : 'Para compartir un link de solo lectura, agrega la clave de lectura en "Cambiar las claves del script".');
       const cfg = Sync.cfg();
       $('#syncScriptWarn').textContent = (!collab && cfg && cfg.srvV !== undefined && cfg.srvV < 3)
         ? '⚠ Tu script es de una versión anterior: los roles solo se aplican en pantalla y las claves no son estrictas. Actualízalo (Copiar código del script) y cambia las claves aquí abajo.'
-        : '';
+        : (!collab && cfg && cfg.srvV === 3 ? 'Tu script es la versión 3. Para el link de solo lectura, actualízalo a la versión 4 (Copiar código del script).' : '');
       $('#syncRoleHint').textContent = collab
         ? 'Rol: colaborador (puede agregar, editar y marcar llegadas, pero no eliminar).'
         : 'Rol: administrador. El código de colaborador no permite eliminar invitados ni mesas/filas.';
@@ -1501,28 +1507,40 @@
   };
   $('#btnCopyScript').addEventListener('click', copyScript);
   $('#btnCopyScript2').addEventListener('click', copyScript);
-  const keyLines = (a, c) => `const CLAVE_ADMIN = '${a}';\nconst CLAVE_COLAB = '${c}';`;
-  function genKeysInto(aSel, cSel) { $(aSel).value = Safe.randomKey(24); $(cSel).value = Safe.randomKey(24); }
-  async function copyKeyLines(aSel, cSel) {
-    const a = $(aSel).value.trim(), c = $(cSel).value.trim();
+  const keyLines = (a, c, r) => `const CLAVE_ADMIN = '${a}';\nconst CLAVE_COLAB = '${c}';` + (r ? `\nconst CLAVE_LECTURA = '${r}';` : '');
+  function genKeysInto(aSel, cSel, rSel) { $(aSel).value = Safe.randomKey(24); $(cSel).value = Safe.randomKey(24); $(rSel).value = Safe.randomKey(24); }
+  async function copyKeyLines(aSel, cSel, rSel) {
+    const a = $(aSel).value.trim(), c = $(cSel).value.trim(), r = $(rSel).value.trim();
     if (!Safe.strongKey(a) || !Safe.strongKey(c)) { toast('Primero toca "Generar claves"'); return; }
-    if (await copyText(keyLines(a, c))) toast('Copiadas. Reemplaza esas 2 líneas en el script.');
+    if (await copyText(keyLines(a, c, r))) toast('Copiadas. Reemplaza esas líneas en el script.');
   }
-  $('#btnGenKeys').addEventListener('click', () => { genKeysInto('#syncKey', '#syncCKey'); toast('Claves generadas. Ahora toca "Copiar las 2 líneas".'); });
-  $('#btnCopyKeyLines').addEventListener('click', () => copyKeyLines('#syncKey', '#syncCKey'));
-  $('#btnGenNewKeys').addEventListener('click', () => { genKeysInto('#newAdminKey', '#newCollabKey'); toast('Claves generadas. Ahora toca "Copiar las 2 líneas".'); });
-  $('#btnCopyNewKeyLines').addEventListener('click', () => copyKeyLines('#newAdminKey', '#newCollabKey'));
+  $('#btnGenKeys').addEventListener('click', () => { genKeysInto('#syncKey', '#syncCKey', '#syncRKey'); toast('Claves generadas. Ahora toca "Copiar las líneas".'); });
+  $('#btnCopyKeyLines').addEventListener('click', () => copyKeyLines('#syncKey', '#syncCKey', '#syncRKey'));
+  $('#btnGenNewKeys').addEventListener('click', () => { genKeysInto('#newAdminKey', '#newCollabKey', '#newReadKey'); toast('Claves generadas. Ahora toca "Copiar las líneas".'); });
+  $('#btnCopyNewKeyLines').addEventListener('click', async () => {
+    // Los campos vacíos usan la clave actual (así se puede agregar la de lectura sin cambiar las demás)
+    const cfg = Sync.cfg(); if (!cfg) return;
+    const a = $('#newAdminKey').value.trim() || cfg.key, c = $('#newCollabKey').value.trim() || cfg.ckey, r = $('#newReadKey').value.trim();
+    if (!Safe.strongKey(a) || !Safe.strongKey(c) || !r && !$('#newAdminKey').value.trim()) { toast('Primero toca "Generar las 3 claves" o "Solo la clave de lectura"'); return; }
+    if (await copyText(keyLines(a, c, r))) toast('Copiadas. Reemplaza esas líneas en el script.');
+  });
+  $('#btnGenReadOnly').addEventListener('click', () => { $('#newAdminKey').value = ''; $('#newCollabKey').value = ''; $('#newReadKey').value = Safe.randomKey(24); toast('Clave de lectura generada. Toca "Copiar las líneas" y pégalas en el script (nueva versión).'); });
+  $('#btnSyncViewLink').addEventListener('click', async () => {
+    const l = Sync.viewLink();
+    if (!l) { toast('Primero agrega la clave de solo lectura en "Cambiar las claves del script"'); return; }
+    if (await copyText(l)) toast('Link de solo lectura copiado. Quien lo tenga puede ver la lista, sin modificar nada.');
+  });
   $('#btnApplyKeys').addEventListener('click', async () => {
     try {
       toast('Comprobando con el script…');
-      await Sync.setKeys($('#newAdminKey').value, $('#newCollabKey').value);
-      $('#newAdminKey').value = ''; $('#newCollabKey').value = '';
+      await Sync.setKeys($('#newAdminKey').value, $('#newCollabKey').value, $('#newReadKey').value);
+      $('#newAdminKey').value = ''; $('#newCollabKey').value = ''; $('#newReadKey').value = '';
       renderSyncUI();
       toast('Claves cambiadas. Genera códigos nuevos para los demás dispositivos.');
     } catch (e) { toast(e.message); }
   });
   $('#btnSyncEnable').addEventListener('click', () => {
-    try { Sync.enable($('#syncUrl').value, $('#syncKey').value, $('#syncCKey').value); }
+    try { Sync.enable($('#syncUrl').value, $('#syncKey').value, $('#syncCKey').value, $('#syncRKey').value); }
     catch (e) { toast(e.message); return; }
     renderSyncUI();
     toast('Sincronización activada. Copia el código para tus otros dispositivos.');

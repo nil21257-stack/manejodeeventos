@@ -353,7 +353,7 @@
         <ol style="padding-left:18px;margin:8px 0;">
           <li>Crea una hoja nueva en Google Sheets.</li>
           <li><strong>Extensiones → Apps Script</strong>, borra lo que haya y pega el código (botón de abajo).</li>
-          <li>Aquí abajo toca <strong>🎲 Generar claves</strong>, luego <strong>Copiar las 2 líneas de claves</strong>, y en el script reemplaza las dos líneas que dicen <code>CLAVE_ADMIN</code> y <code>CLAVE_COLAB</code> por lo copiado. Guarda.</li>
+          <li>Aquí abajo toca <strong>🎲 Generar claves</strong>, luego <strong>Copiar las líneas</strong>, y en el script reemplaza las tres líneas que dicen <code>CLAVE_ADMIN</code>, <code>CLAVE_COLAB</code> y <code>CLAVE_LECTURA</code> por lo copiado. Guarda.</li>
           <li><strong>Implementar → Nueva implementación → Aplicación web</strong>. Ejecutar como: <em>Yo</em>. Acceso: <em>Cualquier persona</em>. Autoriza los permisos (solo pedirá acceso a esa hoja).</li>
           <li>Copia la URL (termina en <code>/exec</code>) y pégala aquí.</li>
         </ol>
@@ -362,11 +362,12 @@
       <input id="syncUrl" type="url" placeholder="URL del script (https://script.google.com/.../exec)" style="margin-bottom:10px;">
       <input id="syncKey" type="text" placeholder="Clave de administrador (la 1ª del script)" autocomplete="off" style="margin-bottom:10px;">
       <input id="syncCKey" type="text" placeholder="Clave de colaborador (la 2ª del script)" autocomplete="off" style="margin-bottom:10px;">
+      <input id="syncRKey" type="text" placeholder="Clave de solo lectura (la 3ª, opcional)" autocomplete="off" style="margin-bottom:10px;">
       <div style="display:flex;gap:8px;margin-bottom:10px;">
         <button id="btnGenKeys" class="btn-ghost" type="button" style="flex:1;">🎲 Generar claves</button>
-        <button id="btnCopyKeyLines" class="btn-ghost" type="button" style="flex:1;">📋 Copiar las 2 líneas</button>
+        <button id="btnCopyKeyLines" class="btn-ghost" type="button" style="flex:1;">📋 Copiar las líneas</button>
       </div>
-      <p class="hint">Las claves son largas y aleatorias a propósito. El colaborador usa la 2ª: con ella el servidor no deja eliminar nada.</p>
+      <p class="hint">Las claves son largas y aleatorias a propósito. El colaborador usa la 2ª: con ella el servidor no deja eliminar nada. La 3ª es solo para ver (opcional): sirve para el link de consulta.</p>
       <button id="btnSyncEnable" class="btn-ghost full" type="button">Activar sincronización en este evento</button>
       <p class="hint" style="margin-top:12px;">¿Ya la activaste en otro dispositivo? Pega aquí el código que te dio:</p>
       <input id="syncJoinCode" type="text" placeholder="Código del evento (EV2.…)" style="margin-bottom:10px;">
@@ -376,23 +377,27 @@
       <p class="hint" id="syncStatusText"></p>
       <button id="btnSyncCodeAdmin" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de administrador</button>
       <button id="btnSyncCodeCollab" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de colaborador</button>
+      <button id="btnSyncViewLink" class="btn-ghost full" type="button" style="margin-bottom:8px;">👁 Copiar link de solo lectura</button>
+      <p class="hint" id="syncViewHint"></p>
       <p class="hint" id="syncRoleHint"></p>
       <p class="hint" id="syncScriptWarn" style="color:#b3261e;"></p>
       <details id="syncKeysBox" class="hint" style="margin-bottom:10px;">
         <summary><strong>🔑 Cambiar las claves del script</strong></summary>
         <ol style="padding-left:18px;margin:8px 0;">
           <li>Si tu script es antiguo, toca <strong>Copiar el código del script</strong> y pégalo en Apps Script reemplazando todo. Luego toca <strong>Generar claves</strong> y <strong>Copiar las 2 líneas</strong>.</li>
-          <li>En el script, reemplaza las líneas <code>CLAVE_ADMIN</code> y <code>CLAVE_COLAB</code> por esas 2 líneas. Guarda.</li>
+          <li>En el script, reemplaza las líneas <code>CLAVE_ADMIN</code>, <code>CLAVE_COLAB</code> y <code>CLAVE_LECTURA</code> por esas líneas. Guarda.</li>
           <li><strong>Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar</strong>.</li>
           <li>Toca <strong>Aplicar claves</strong>. Los demás dispositivos dejarán de sincronizar hasta que se unan con un código nuevo (útil si se pierde un celular).</li>
         </ol>
         <button id="btnCopyScript2" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar el código del script (versión actual)</button>
-        <input id="newAdminKey" type="text" placeholder="Nueva clave de administrador" autocomplete="off" style="margin-bottom:8px;">
-        <input id="newCollabKey" type="text" placeholder="Nueva clave de colaborador" autocomplete="off" style="margin-bottom:8px;">
+        <input id="newAdminKey" type="text" placeholder="Nueva clave de administrador (vacío = dejar la actual)" autocomplete="off" style="margin-bottom:8px;">
+        <input id="newCollabKey" type="text" placeholder="Nueva clave de colaborador (vacío = dejar la actual)" autocomplete="off" style="margin-bottom:8px;">
+        <input id="newReadKey" type="text" placeholder="Nueva clave de solo lectura (opcional)" autocomplete="off" style="margin-bottom:8px;">
         <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <button id="btnGenNewKeys" class="btn-ghost" type="button" style="flex:1;">🎲 Generar claves</button>
-          <button id="btnCopyNewKeyLines" class="btn-ghost" type="button" style="flex:1;">📋 Copiar las 2 líneas</button>
+          <button id="btnGenNewKeys" class="btn-ghost" type="button" style="flex:1;">🎲 Generar las 3 claves</button>
+          <button id="btnCopyNewKeyLines" class="btn-ghost" type="button" style="flex:1;">📋 Copiar las líneas</button>
         </div>
+        <button id="btnGenReadOnly" class="btn-ghost full" type="button" style="margin-bottom:8px;">🎲 Solo la clave de lectura (sin cambiar las otras)</button>
         <button id="btnApplyKeys" class="btn-ghost full" type="button">✅ Aplicar claves</button>
       </details>
       <button id="btnSyncActivity" class="btn-ghost full" type="button" style="margin-bottom:8px;">📜 Ver actividad</button>

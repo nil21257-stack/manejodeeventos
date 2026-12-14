@@ -46,21 +46,22 @@ const Sync = {
     if (this.onState) this.onState();
   },
 
-  _newState(url, key, id, ckey) {
+  _newState(url, key, id, ckey, rkey) {
     this._keyBad = false;
-    return { url, key, ckey: ckey || '', id, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], role: 'admin', dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), evHash: '', evUpdatedAt: 0, since: 0 };
+    return { url, key, ckey: ckey || '', rkey: rkey || '', id, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], role: 'admin', dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), evHash: '', evUpdatedAt: 0, since: 0 };
   },
 
   // Dispositivo "principal": activa la sincronización con la URL y clave del script.
-  enable(url, key, ckey) {
-    url = (url || '').trim(); key = (key || '').trim(); ckey = (ckey || '').trim();
+  enable(url, key, ckey, rkey) {
+    url = (url || '').trim(); key = (key || '').trim(); ckey = (ckey || '').trim(); rkey = (rkey || '').trim();
     if (!Safe.validScriptUrl(url)) throw new Error('La URL debe ser la de tu script de Google (https://script.google.com/…/exec).');
     if (!Safe.strongKey(key)) throw new Error('La clave de administrador debe tener al menos 16 caracteres. Usa el botón "Generar claves".');
     if (!Safe.strongKey(ckey)) throw new Error('La clave de colaborador debe tener al menos 16 caracteres. Usa el botón "Generar claves".');
     if (key === ckey) throw new Error('La clave de administrador y la de colaborador deben ser distintas.');
+    if (rkey && (!Safe.strongKey(rkey) || rkey === key || rkey === ckey)) throw new Error('La clave de solo lectura debe tener 16+ caracteres y ser distinta de las otras. O déjala vacía si no la usarás.');
     const id = 'sy' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const old = DB.load().sync;
-    const st = this._newState(url, key, id, ckey);
+    const st = this._newState(url, key, id, ckey, rkey);
     if (old) {
       // conserva el historial local y lo sube; lo que ya existe se sube sin volver a registrarlo como "agregado"
       st.log = (old.log || []).slice();
@@ -91,8 +92,17 @@ const Sync = {
     const collab = (s.role === 'collab' || role === 'collab');
     const o = { u: s.url, i: s.id, n: DB.event.name || '', r: collab ? 'c' : 'a' };
     if (collab) o.k = s.ckey || s.key;            // un dispositivo colaborador solo conoce su clave
-    else { o.k = s.key; if (s.ckey) o.c = s.ckey; }
+    else { o.k = s.key; if (s.ckey) o.c = s.ckey; if (s.rkey) o.l = s.rkey; }
     return 'EV2.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+  },
+
+  // Enlace de solo lectura (página ver.html). La clave va después del # (no viaja a ningún servidor al abrir la página).
+  viewLink() {
+    const s = this.cfg();
+    if (!s || !s.rkey || s.role === 'collab') return '';
+    const o = { u: s.url, k: s.rkey, i: s.id, n: DB.event.name || '' };
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return new URL('ver.html', location.href).href.split('#')[0] + '#EVR.' + b64;
   },
 
   // Otro dispositivo: crea un evento local enlazado y descarga todo
@@ -107,7 +117,7 @@ const Sync = {
     if (!Safe.id(o.i)) throw new Error('Código inválido.');
     if (!legacy && !Safe.strongKey(o.k)) throw new Error('Código inválido (clave demasiado corta).');
     DB.createEvent(Safe.text(o.n, 100) || 'Evento compartido');
-    const st = this._newState(o.u, String(o.k), o.i, o.r === 'c' ? '' : String(o.c || ''));
+    const st = this._newState(o.u, String(o.k), o.i, o.r === 'c' ? '' : String(o.c || ''), o.r === 'c' ? '' : String(o.l || ''));
     st.role = o.r === 'c' ? 'collab' : 'admin';
     DB.load().sync = st;
     try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
@@ -118,24 +128,26 @@ const Sync = {
   },
 
   // Cambiar las claves (solo administrador). Primero comprueba que el script ya tiene las claves nuevas.
-  async setKeys(adminKey, collabKey) {
+  async setKeys(adminKey, collabKey, readKey) {
     const s = this.cfg();
     if (!s) throw new Error('La sincronización no está activa.');
     if (s.role === 'collab') throw new Error('Solo el administrador puede cambiar las claves.');
-    adminKey = (adminKey || '').trim(); collabKey = (collabKey || '').trim();
+    adminKey = (adminKey || '').trim() || s.key; collabKey = (collabKey || '').trim() || s.ckey || ''; readKey = (readKey || '').trim();
     if (!Safe.strongKey(adminKey) || !Safe.strongKey(collabKey)) throw new Error('Cada clave debe tener al menos 16 caracteres. Usa "Generar claves".');
-    if (adminKey === collabKey) throw new Error('Las dos claves deben ser distintas.');
+    if (adminKey === collabKey) throw new Error('Las claves deben ser distintas.');
+    if (readKey && (!Safe.strongKey(readKey) || readKey === adminKey || readKey === collabKey)) throw new Error('La clave de lectura debe tener 16+ caracteres y ser distinta de las otras.');
     const probe = async key => {
       const r = await this._fetchJson(s, JSON.stringify({ key, id: s.id, since: Date.now() + 1e9, recs: [] }));
       return r;
     };
-    let a, c;
-    try { a = await probe(adminKey); c = await probe(collabKey); }
+    let a, c, l = null;
+    try { a = await probe(adminKey); c = await probe(collabKey); if (readKey) l = await probe(readKey); }
     catch (e) { throw new Error('No se pudo comprobar con el script (¿hay internet?).'); }
     if (!a.ok || a.role !== 'admin') throw new Error('El script todavía no tiene la clave de administrador nueva. Pégala en el script, guarda y crea una nueva versión de la implementación.');
     if (!c.ok || c.role !== 'colab') throw new Error('El script todavía no tiene la clave de colaborador nueva. Revisa la segunda línea del script.');
+    if (readKey && (!l.ok || l.role !== 'lectura')) throw new Error('El script todavía no tiene la clave de lectura nueva (o es una versión anterior del script). Pega el script nuevo y la tercera línea CLAVE_LECTURA.');
     const cur = DB.load().sync;
-    cur.key = adminKey; cur.ckey = collabKey;
+    cur.key = adminKey; cur.ckey = collabKey; cur.rkey = readKey;
     this._keyBad = false;
     DB.save({ noStamp: true });
     this._setState('ok', '');
