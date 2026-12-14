@@ -45,11 +45,11 @@
         <div class="progress-bar"><div id="progFill"></div></div>
       </div>
       <div class="stat-row">
-        <div class="stat"><strong id="statTotal">0</strong><span id="statTotalLabel">invitados</span></div>
-        <div class="stat"><strong id="statMesas">0</strong><span>mesas/filas</span></div>
-        <div class="stat"><strong id="statSinMesa">0</strong><span>sin mesa/fila</span></div>
-        <div class="stat"><strong id="statLlegaron">0</strong><span>llegaron</span></div>
-        <div class="stat"><strong id="statConfirmados">0</strong><span>confirmados</span></div>
+        <button class="stat" type="button" data-go="todos"><strong id="statTotal">0</strong><span id="statTotalLabel">invitados</span></button>
+        <button class="stat" type="button" data-go="mesas"><strong id="statMesas">0</strong><span>mesas/filas</span></button>
+        <button class="stat" type="button" data-go="sinmesa"><strong id="statSinMesa">0</strong><span>sin mesa/fila</span></button>
+        <button class="stat" type="button" data-go="llegaron"><strong id="statLlegaron">0</strong><span>llegaron</span></button>
+        <button class="stat" type="button" data-go="confirmados"><strong id="statConfirmados">0</strong><span>confirmados</span></button>
       </div>
       <input id="searchInput" type="search" placeholder="Buscar invitado…" autocomplete="off">
       <div class="filter-chips">
@@ -58,6 +58,7 @@
         <button class="filter-chip" data-filter="faltan">Faltan</button>
         <button id="btnToggleSelect" class="filter-chip select-toggle">Seleccionar</button>
       </div>
+      <div id="filterNote" class="filter-note hidden"><span id="filterNoteText"></span><button id="btnClearFilter" class="link-btn" type="button">Quitar filtro</button></div>
     </div>
 
     <div id="selectionBar" class="selection-bar hidden">

@@ -72,6 +72,7 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
 /* Stats */
 .stat-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
 .stat{
+  font:inherit;color:inherit;cursor:pointer;display:block;
   flex:1 1 calc(33.33% - 6px);min-width:70px;background:linear-gradient(155deg, rgba(228,207,160,.06), transparent 45%), var(--ink-2);
   border:1px solid rgba(201,161,90,.18);
   border-radius:var(--radius-sm);padding:9px 4px;text-align:center;
@@ -597,3 +598,15 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
 .salon-table .chair.on{background:currentColor;opacity:.95}
 .salon-wrap.arranging .salon-table{touch-action:none;cursor:grab;outline:2px dashed rgba(228,207,160,.5);outline-offset:3px}
 .salon-table.dragging{z-index:5;cursor:grabbing;box-shadow:0 8px 16px rgba(0,0,0,.5)}
+
+/* Recuadros de resumen como botones con relieve sutil */
+button.stat{
+  background:linear-gradient(180deg, rgba(228,207,160,.09), transparent 55%), linear-gradient(180deg, var(--ink-2), var(--ink));
+  border:1px solid rgba(201,161,90,.3);
+  box-shadow:0 3px 0 rgba(0,0,0,.3), 0 5px 9px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.09);
+  transition:transform .08s, box-shadow .08s;
+  -webkit-tap-highlight-color:transparent;
+}
+button.stat:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.3), 0 2px 4px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.06)}
+.filter-note{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:7px 12px;border-radius:var(--radius-sm);background:rgba(201,161,90,.12);border:1px solid rgba(201,161,90,.3);font-size:12.5px;color:var(--gold-soft)}
+.filter-note.hidden{display:none}

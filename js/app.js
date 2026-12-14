@@ -134,12 +134,29 @@
     return li;
   }
 
+  function applyFilter(guests) {
+    switch (currentFilter) {
+      case 'llegaron': return guests.filter(g => g.llego);
+      case 'faltan': return guests.filter(g => !g.llego);
+      case 'sinmesa': return guests.filter(g => !g.mesa);
+      case 'confirmados': return guests.filter(g => g.confirmado === 'si');
+      default: return guests;
+    }
+  }
+
+  const FILTER_NOTES = { sinmesa: 'Mostrando: invitados sin mesa/fila', confirmados: 'Mostrando: invitados confirmados' };
+  function setFilter(name) {
+    currentFilter = name;
+    $$('.filter-chip[data-filter]').forEach(c => c.classList.toggle('active', c.dataset.filter === name));
+    $('#filterNote').classList.toggle('hidden', !FILTER_NOTES[name]);
+    $('#filterNoteText').textContent = FILTER_NOTES[name] || '';
+  }
+
   function renderGuests() {
     const q = normalizeName($('#searchInput').value.trim());
     let guests = DB.guests
       .filter(g => !q || normalizeName(g.nombre).includes(q) || normalizeName(g.mesa).includes(q));
-    if (currentFilter === 'llegaron') guests = guests.filter(g => g.llego);
-    else if (currentFilter === 'faltan') guests = guests.filter(g => !g.llego);
+    guests = applyFilter(guests);
 
     // Agrupa: cada invitado principal, seguido inmediatamente de su acompañante (si pasó el filtro).
     const mains = guests.filter(g => !g.companionOf).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -187,10 +204,21 @@
   $('#searchInput').addEventListener('input', renderGuests);
   $$('.filter-chip[data-filter]').forEach(chip => {
     chip.addEventListener('click', () => {
-      currentFilter = chip.dataset.filter;
-      $$('.filter-chip[data-filter]').forEach(c => c.classList.remove('active'));
-      chip.classList.add('active');
+      setFilter(chip.dataset.filter);
       renderGuests();
+    });
+  });
+  $('#btnClearFilter').addEventListener('click', () => { setFilter('todos'); renderGuests(); });
+
+  // Los recuadros de resumen son atajos: llevan a lo que dicen
+  $$('.stat[data-go]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const go = btn.dataset.go;
+      if (go === 'mesas') { showView('mesas'); return; }
+      $('#searchInput').value = '';
+      setFilter(go);
+      renderGuests();
+      $('#guestList').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
 
@@ -206,8 +234,7 @@
   $('#btnSelectAll').addEventListener('click', () => {
     const q = normalizeName($('#searchInput').value.trim());
     let guests = DB.guests.filter(g => !q || normalizeName(g.nombre).includes(q) || normalizeName(g.mesa).includes(q));
-    if (currentFilter === 'llegaron') guests = guests.filter(g => g.llego);
-    else if (currentFilter === 'faltan') guests = guests.filter(g => !g.llego);
+    guests = applyFilter(guests);
     const allSelected = guests.every(g => selectedIds.has(g.id)) && guests.length > 0;
     if (allSelected) guests.forEach(g => selectedIds.delete(g.id));
     else guests.forEach(g => selectedIds.add(g.id));
@@ -1456,7 +1483,7 @@
   });
   $('#btnSyncCodeAdmin').addEventListener('click', async () => { if (await copyText(Sync.code('admin'))) toast('Código de administrador copiado'); });
   $('#btnSyncCodeCollab').addEventListener('click', async () => { if (await copyText(Sync.code('collab'))) toast('Código de colaborador copiado'); });
-  $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'reintenta')); });
+  $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'sin conexión o cambio de evento')); });
   $('#btnSyncOff').addEventListener('click', () => {
     if (confirm('Este dispositivo dejará de sincronizar (los datos locales se conservan y los demás dispositivos siguen igual).')) { Sync.disable(); renderSyncUI(); }
   });

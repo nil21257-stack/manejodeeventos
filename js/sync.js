@@ -118,7 +118,7 @@ const Sync = {
     if (!this.cfg()) return;
     this.lastActivity = Date.now();
     clearTimeout(this.debounce);
-    this.debounce = setTimeout(() => this.syncNow(), 2000);
+    this.debounce = setTimeout(() => this.syncNow(), 900);
   },
 
   pendingCount() {
@@ -126,9 +126,37 @@ const Sync = {
     return s ? Object.keys(s.pending).length : 0;
   },
 
-  async syncNow() {
+  // Si ya hay una sincronización en curso, no se descarta: se espera y se repite una vez más
+  // (así el botón "Sincronizar ahora" nunca falla solo por coincidir con una automática).
+  syncNow() {
+    if (!this.cfg()) return Promise.resolve(false);
+    if (this._p) { this._again = true; return this._p; }
+    this._p = (async () => {
+      let r;
+      do { this._again = false; r = await this._run(); } while (this._again && r);
+      return r;
+    })().finally(() => { this._p = null; });
+    return this._p;
+  },
+
+  async _fetchJson(s, body) {
+    let lastErr;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch(s.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+        const json = await resp.json();
+        if (!json.ok && /Clave incorrecta/i.test(json.error || '')) return json; // no tiene sentido reintentar
+        if (json.ok) return json;
+        lastErr = new Error(json.error || 'Respuesta inválida del servidor');
+      } catch (e) { lastErr = e; }
+      if (attempt === 0) await new Promise(r => setTimeout(r, 1200)); // reintento rápido ante fallos pasajeros de Google
+    }
+    throw lastErr;
+  },
+
+  async _run() {
     const s0 = this.cfg();
-    if (!s0 || this.busy) return false;
+    if (!s0) return false;
     if (!navigator.onLine) { this._setState('offline'); return false; }
     this.busy = true;
     this._setState('syncing');
@@ -157,12 +185,7 @@ const Sync = {
       });
       const sent = recs.map(r => [r.t + ':' + r.id, r.u]);
 
-      const resp = await fetch(s.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ key: s.key, id: s.id, since: s.since, recs })
-      });
-      const json = await resp.json();
+      const json = await this._fetchJson(s, JSON.stringify({ key: s.key, id: s.id, since: s.since, recs }));
       if (!json.ok) throw new Error(json.error || 'Respuesta inválida del servidor');
 
       if (DB.activeEventId !== eventId) return false; // cambió de evento mientras sincronizaba
