@@ -283,11 +283,25 @@
   </div>
 </div>
 
+<!-- Modal: actividad -->
+<div id="modalActivity" class="modal hidden">
+  <div class="modal-card">
+    <button class="modal-close-x" data-close="btnCloseActivity" aria-label="Cerrar">✕</button>
+    <h3>Actividad</h3>
+    <div id="activityList" class="activity-list"></div>
+    <div class="modal-actions"><button id="btnCloseActivity" class="btn-ghost">Cerrar</button></div>
+  </div>
+</div>
+
 <!-- Modal: sincronización -->
 <div id="modalSync" class="modal hidden">
   <div class="modal-card">
     <button class="modal-close-x" data-close="btnCloseSync" aria-label="Cerrar">✕</button>
     <h3>Sincronizar dispositivos</h3>
+    <label>Nombre de este dispositivo
+      <input id="syncDeviceName" type="text" maxlength="30" placeholder="Ej: Recepción 1, Ana">
+    </label>
+    <p class="hint">Es el nombre que verán los demás en el historial de cambios.</p>
     <div id="syncOff">
       <p class="hint">Usa la misma lista en 2 o 3 celulares. Los datos se guardan en una hoja de <strong>tu</strong> cuenta de Google
         mediante un script gratis; sin internet la app sigue funcionando y se pone al día al reconectar.</p>
@@ -311,7 +325,10 @@
     </div>
     <div id="syncOn" class="hidden">
       <p class="hint" id="syncStatusText"></p>
-      <button id="btnSyncCode" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código para otros dispositivos</button>
+      <button id="btnSyncCodeAdmin" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de administrador</button>
+      <button id="btnSyncCodeCollab" class="btn-ghost full" type="button" style="margin-bottom:8px;">📋 Copiar código de colaborador</button>
+      <p class="hint" id="syncRoleHint"></p>
+      <button id="btnSyncActivity" class="btn-ghost full" type="button" style="margin-bottom:8px;">📜 Ver actividad</button>
       <button id="btnSyncNow" class="btn-ghost full" type="button" style="margin-bottom:8px;">🔄 Sincronizar ahora</button>
       <button id="btnSyncOff" class="btn-danger full" type="button">Desactivar en este dispositivo</button>
     </div>

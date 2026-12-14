@@ -215,6 +215,7 @@
   });
   $('#btnDeleteSelected').addEventListener('click', () => {
     if (!selectedIds.size) { toast('No hay invitados seleccionados'); return; }
+    if (denyDelete()) return;
     if (confirm(`¿Eliminar ${selectedIds.size} invitado(s) seleccionado(s)?`)) {
       const snap = DB.snapshot();
       DB.deleteGuests(Array.from(selectedIds));
@@ -356,6 +357,7 @@
   });
   $('#btnDeleteGuest').addEventListener('click', () => {
     if (!editingGuestId) return;
+    if (denyDelete()) return;
     if (confirm('¿Eliminar este invitado?')) {
       const snap = DB.snapshot();
       DB.deleteGuest(editingGuestId);
@@ -752,6 +754,7 @@
   });
   $('#btnDeleteTable').addEventListener('click', () => {
     if (!editingTableId) return;
+    if (denyDelete()) return;
     const t = DB.tables.find(x => x.id === editingTableId);
     if (confirm(`¿Eliminar "${t.name}"? Sus invitados quedarán sin mesa/fila asignada.`)) {
       const snap = DB.snapshot();
@@ -897,6 +900,7 @@
     toast('Evento duplicado. Actívalo desde la lista si quieres cambiarte a él.');
   });
   $('#btnClearAll').addEventListener('click', () => {
+    if (denyDelete()) return;
     if (confirm('Esto borrará todos los invitados y mesas/filas de ESTE evento (no de tus otros eventos guardados). ¿Continuar?')) {
       DB.clearAll();
       $('#modalSettings').classList.add('hidden');
@@ -1113,6 +1117,7 @@
     const rows = pendingImportRows.filter(r => !r._removed && r.nombre && r.nombre.trim());
     if (!rows.length) { toast('No hay invitados para importar'); return; }
     const replace = $('#replaceExisting').checked;
+    if (replace && denyDelete()) return;
     DB.bulkImport(rows, replace);
     hideImportPanels();
     $('#replaceExisting').checked = false;
@@ -1377,7 +1382,13 @@
     const dot = $('#syncDot');
     dot.classList.toggle('hidden', !on);
     dot.className = 'sync-dot' + (on ? ' ' + Sync.state : ' hidden');
+    $('#syncDeviceName').value = Sync.deviceName();
     if (on) {
+      const collab = Sync.role() === 'collab';
+      $('#btnSyncCodeAdmin').classList.toggle('hidden', collab);
+      $('#syncRoleHint').textContent = collab
+        ? 'Rol: colaborador (puede agregar, editar y marcar llegadas, pero no eliminar).'
+        : 'Rol: administrador. El código de colaborador no permite eliminar invitados ni mesas/filas.';
       const n = Sync.pendingCount();
       const labels = { ok: 'Sincronizado', syncing: 'Sincronizando…', error: 'Error: ' + Sync.lastError, offline: 'Sin conexión — se sincronizará al reconectar' };
       dot.title = labels[Sync.state] || '';
@@ -1412,11 +1423,42 @@
     renderAll();
     toast('Unido al evento compartido — descargando datos…');
   });
-  $('#btnSyncCode').addEventListener('click', async () => { if (await copyText(Sync.code())) toast('Código copiado — pégalo en el otro dispositivo'); });
+  $('#btnSyncCodeAdmin').addEventListener('click', async () => { if (await copyText(Sync.code('admin'))) toast('Código de administrador copiado'); });
+  $('#btnSyncCodeCollab').addEventListener('click', async () => { if (await copyText(Sync.code('collab'))) toast('Código de colaborador copiado'); });
   $('#btnSyncNow').addEventListener('click', async () => { const ok = await Sync.syncNow(); toast(ok ? 'Sincronizado' : 'No se pudo sincronizar: ' + (Sync.lastError || 'reintenta')); });
   $('#btnSyncOff').addEventListener('click', () => {
     if (confirm('Este dispositivo dejará de sincronizar (los datos locales se conservan y los demás dispositivos siguen igual).')) { Sync.disable(); renderSyncUI(); }
   });
+
+  // ---------------- Roles / actividad ----------------
+  function denyDelete() {
+    if (Sync.canDelete()) return false;
+    toast('Solo el administrador puede eliminar');
+    return true;
+  }
+  function renderActivity() {
+    const list = $('#activityList');
+    const log = ((DB.load().sync || {}).log || []).slice().sort((a, b) => b.ts - a.ts);
+    list.innerHTML = '';
+    if (!log.length) { list.innerHTML = '<p class="hint">Aún no hay actividad registrada.</p>'; return; }
+    log.slice(0, 150).forEach(e => {
+      const div = document.createElement('div');
+      div.className = 'activity-item';
+      const t = new Date(e.ts).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      div.textContent = `${e.who || 'Alguien'} ${e.txt}`;
+      const sm = document.createElement('small');
+      sm.textContent = t;
+      div.appendChild(sm);
+      list.appendChild(div);
+    });
+  }
+  $('#btnSyncActivity').addEventListener('click', () => { renderActivity(); $('#modalActivity').classList.remove('hidden'); });
+  $('#btnCloseActivity').addEventListener('click', () => $('#modalActivity').classList.add('hidden'));
+  $('#syncDeviceName').addEventListener('change', e => { Sync.setDeviceName(e.target.value); toast('Nombre guardado'); });
+  Sync.onIncoming = list => {
+    const show = list.slice(-2).map(e => `${e.who}: ${e.txt}`);
+    toast(list.length > 2 ? `${list.length} cambios nuevos de otros dispositivos` : '🔔 ' + show.join(' · '));
+  };
 
   // ---------------- Render global ----------------
   function renderAll() {

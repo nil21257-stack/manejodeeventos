@@ -520,3 +520,7 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
 .sync-dot.ok{background:#4cc27a}.sync-dot.syncing{background:#e0b84c;animation:pulse 1s infinite}
 .sync-dot.error{background:#e06060}.sync-dot.offline{background:#7a8a80}
 @keyframes pulse{50%{opacity:.35}}
+
+.activity-list{max-height:55vh;overflow:auto;margin-bottom:10px}
+.activity-item{padding:8px 2px;border-bottom:1px solid rgba(201,161,90,.15);font-size:14px;line-height:1.35}
+.activity-item small{display:block;color:var(--gold-soft);opacity:.8;font-size:12px}

@@ -5,17 +5,35 @@
 const Sync = {
   busy: false,
   timer: null,
+  lastActivity: Date.now(), // último cambio (local o remoto): decide la frecuencia de revisión
   debounce: null,
   state: 'off',        // off | ok | syncing | error | offline
   lastError: '',
   lastOk: 0,
   onApplied: null,     // () => re-render
   onState: null,       // () => actualizar indicador
+  onIncoming: null,    // (entradas del historial de OTROS dispositivos) => avisar
 
   cfg() {
     const s = DB.load().sync;
     return s && s.id ? s : null;
   },
+
+  deviceName() {
+    try {
+      let n = localStorage.getItem('eventos_pwa_device_name');
+      if (!n) { n = 'Dispositivo ' + (10 + Math.floor(Math.random() * 90)); localStorage.setItem('eventos_pwa_device_name', n); }
+      return n;
+    } catch (e) { return 'Dispositivo'; }
+  },
+  setDeviceName(n) {
+    n = (n || '').trim().slice(0, 30);
+    if (!n) return;
+    try { localStorage.setItem('eventos_pwa_device_name', n); } catch (e) {}
+  },
+  role() { const s = this.cfg(); return s && s.role === 'collab' ? 'collab' : 'admin'; },
+  // Sin sincronización activa, o con rol administrador: puede borrar.
+  canDelete() { return this.role() !== 'collab'; },
 
   _setState(st, err) {
     this.state = st;
@@ -25,7 +43,7 @@ const Sync = {
   },
 
   _newState(url, key, id) {
-    return { url, key, id, hashes: {}, tomb: {}, pending: {}, evHash: '', evUpdatedAt: 0, since: 0 };
+    return { url, key, id, hashes: {}, tomb: {}, pending: {}, meta: {}, log: [], role: 'admin', dev: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), evHash: '', evUpdatedAt: 0, since: 0 };
   },
 
   // Dispositivo "principal": activa la sincronización con la URL y clave del script.
@@ -41,10 +59,12 @@ const Sync = {
   },
 
   // Código para pegar en los otros dispositivos
-  code() {
+  // role: 'admin' | 'collab'. Un colaborador solo puede generar códigos de colaborador.
+  code(role) {
     const s = this.cfg();
     if (!s) return '';
-    const o = { u: s.url, k: s.key, i: s.id, n: DB.event.name || '' };
+    const r = (s.role === 'collab' || role === 'collab') ? 'c' : 'a';
+    const o = { u: s.url, k: s.key, i: s.id, n: DB.event.name || '', r };
     return 'EV1.' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
   },
 
@@ -57,6 +77,7 @@ const Sync = {
     if (!o || !o.u || !o.k || !o.i) throw new Error('Código inválido.');
     DB.createEvent(o.n || 'Evento compartido');
     const st = this._newState(o.u, o.k, o.i);
+    st.role = o.r === 'c' ? 'collab' : 'admin';
     DB.load().sync = st;
     st.evHash = DB._evHash();   // el nombre por defecto local NO debe pisar el del evento remoto
     DB.save({ noStamp: true });
@@ -71,20 +92,27 @@ const Sync = {
     this._setState('off', '');
   },
 
+  // Revisión adaptable: cada 20 s si hubo actividad en los últimos 3 min; cada 60 s si está tranquilo.
   start() {
     this.stop();
-    this.timer = setInterval(() => { if (!document.hidden) this.syncNow(); }, 20000);
+    const tick = () => {
+      if (!document.hidden && this.cfg()) this.syncNow();
+      const idle = Date.now() - this.lastActivity > 180000;
+      this.timer = setTimeout(tick, idle ? 60000 : 20000);
+    };
+    this.timer = setTimeout(tick, 20000);
     this._setState(this.cfg() ? (this.state === 'off' ? 'ok' : this.state) : 'off');
   },
 
   stop() {
-    clearInterval(this.timer); this.timer = null;
+    clearTimeout(this.timer); this.timer = null;
     clearTimeout(this.debounce); this.debounce = null;
   },
 
   // Llamado tras cada cambio local: espera 2 s por si hay varios seguidos
   schedule() {
     if (!this.cfg()) return;
+    this.lastActivity = Date.now();
     clearTimeout(this.debounce);
     this.debounce = setTimeout(() => this.syncNow(), 2000);
   },
@@ -112,6 +140,12 @@ const Sync = {
           recs.push({ t: 'e', id: 'e', u: s.evUpdatedAt, d: 0, j: { name: d.event.name, date: d.event.date, hora: d.event.hora, lugar: d.event.lugar } });
           return;
         }
+        if (t === 'l') {
+          const e = (s.log || []).find(x => x.id === id);
+          if (e) recs.push({ t: 'l', id, u: e.ts, d: 0, j: e });
+          else delete s.pending[key];
+          return;
+        }
         const arr = t === 'g' ? d.guests : d.tables;
         const rec = arr.find(r => r.id === id);
         if (rec) recs.push({ t, id, u: rec.updatedAt || s.pending[key], d: 0, j: rec });
@@ -131,11 +165,15 @@ const Sync = {
       const cur = DB.load().sync;
       if (!cur || cur.id !== s.id) return false;
       sent.forEach(([key, u]) => { if (cur.pending[key] <= u) delete cur.pending[key]; });
+      const firstPull = !cur.since;
       const changed = this._apply(json.recs || [], cur);
+      const incoming = firstPull ? [] : (this._incoming || []);
       cur.since = json.now;
       DB.save({ noStamp: true });
       this._setState('ok', '');
+      if (changed) this.lastActivity = Date.now();
       if (changed && this.onApplied) this.onApplied();
+      if (incoming.length && this.onIncoming) this.onIncoming(incoming);
       return true;
     } catch (e) {
       console.warn('Sync:', e);
@@ -150,7 +188,8 @@ const Sync = {
   _apply(recs, s) {
     const d = DB.load();
     let changed = false;
-    const order = { e: 0, t: 1, g: 2 };
+    const order = { e: 0, t: 1, g: 2, l: 3 };
+    this._incoming = [];
     recs.sort((a, b) => order[a.t] - order[b.t]);
     recs.forEach(r => {
       if (r.t === 'e') {
@@ -158,6 +197,18 @@ const Sync = {
           ['name', 'date', 'hora', 'lugar'].forEach(k => { if (r.j[k] !== undefined) d.event[k] = r.j[k]; });
           s.evUpdatedAt = Number(r.u);
           s.evHash = DB._evHash();
+          changed = true;
+        }
+        return;
+      }
+      if (r.t === 'l') {
+        if (!r.j) return;
+        if (!s.log) s.log = [];
+        if (!s.log.some(x => x.id === r.id)) {
+          s.log.push(r.j);
+          s.log.sort((a, b) => a.ts - b.ts);
+          if (s.log.length > 300) s.log.splice(0, s.log.length - 300);
+          if (r.j.dev !== s.dev) this._incoming.push(r.j);
           changed = true;
         }
         return;
@@ -171,7 +222,7 @@ const Sync = {
       if (r.d) {
         if (local && (local.updatedAt || 0) < u) { arr.splice(idx, 1); changed = true; }
         if (!local || (local.updatedAt || 0) < u) {
-          delete s.hashes[key]; delete s.pending[key];
+          delete s.hashes[key]; delete s.pending[key]; if (s.meta) delete s.meta[key];
           s.tomb[key] = Math.max(u, s.tomb[key] || 0);
         }
         return;
@@ -194,6 +245,8 @@ const Sync = {
       }
       if (local) arr[idx] = rec; else arr.push(rec);
       s.hashes[key] = DB._hashRec(rec);
+      if (!s.meta) s.meta = {};
+      s.meta[key] = r.t === 'g' ? { n: rec.nombre, m: rec.mesa, l: !!rec.llego } : { n: rec.name };
       delete s.tomb[key]; delete s.pending[key];
       changed = true;
     });
@@ -203,7 +256,7 @@ const Sync = {
   init() {
     DB.onChange = () => this.schedule();
     window.addEventListener('online', () => this.syncNow());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.syncNow(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.lastActivity = Date.now(); this.syncNow(); } });
     this.start();
     if (this.cfg()) this.syncNow();
   }

@@ -170,6 +170,95 @@ const DB = {
     return { event: { name: 'Mi evento', date: '' }, guests: [], tables: [] };
   },
 
+  // Detecta qué registros cambiaron (o se borraron) desde la última vez, les pone fecha de
+  // modificación y registra en el historial qué pasó.
+  _stamp() {
+    const d = this._data;
+    const s = d && d.sync;
+    if (!s || !s.id) return;
+    if (!s.meta) s.meta = {};
+    if (!s.log) s.log = [];
+    if (!s.dev) s.dev = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const now = Date.now();
+    const seen = {};
+    const evs = []; // {k:'add'|'del'|'llego'|'nollego'|'move'|'rename'|'edit', kind:'g'|'t', name, extra}
+    [['g', d.guests], ['t', d.tables]].forEach(([t, arr]) => {
+      arr.forEach(r => {
+        const key = t + ':' + r.id;
+        seen[key] = true;
+        const h = this._hashRec(r);
+        if (s.hashes[key] !== h) {
+          const prev = s.meta[key];
+          const name = t === 'g' ? r.nombre : r.name;
+          let ev = { k: 'edit', kind: t, name };
+          if (!prev && !s.hashes[key]) ev = { k: 'add', kind: t, name };
+          else if (prev && t === 'g' && prev.l !== r.llego) ev = { k: r.llego ? 'llego' : 'nollego', kind: t, name };
+          else if (prev && t === 'g' && prev.m !== r.mesa) ev = { k: 'move', kind: t, name, extra: r.mesa || 'sin mesa/fila' };
+          else if (prev && prev.n !== name) ev = { k: 'rename', kind: t, name, extra: prev.n };
+          evs.push(ev);
+          r.updatedAt = now;
+          s.hashes[key] = h;
+          delete s.tomb[key];
+          s.pending[key] = now;
+        }
+        s.meta[key] = t === 'g' ? { n: r.nombre, m: r.mesa, l: !!r.llego } : { n: r.name };
+      });
+    });
+    Object.keys(s.hashes).forEach(key => {
+      if (!seen[key]) {
+        const prev = s.meta[key];
+        evs.push({ k: 'del', kind: key[0], name: prev ? prev.n : '' });
+        delete s.hashes[key]; delete s.meta[key];
+        s.tomb[key] = now;
+        s.pending[key] = now;
+      }
+    });
+    const eh = this._evHash();
+    if (s.evHash !== eh) {
+      if (s.evHash) evs.push({ k: 'event', kind: 'e', name: d.event.name });
+      s.evHash = eh;
+      s.evUpdatedAt = now;
+      s.pending['e:e'] = now;
+    }
+    if (evs.length) this._logEvents(s, evs, now);
+  },
+
+  _logEvents(s, evs, now) {
+    const who = (typeof Sync !== 'undefined' && Sync.deviceName) ? Sync.deviceName() : 'Dispositivo';
+    const add = txt => {
+      const id = 'l' + now.toString(36) + Math.random().toString(36).slice(2, 6);
+      const e = { id, ts: now, dev: s.dev || '', who, txt };
+      s.log.push(e);
+      s.pending['l:' + id] = now;
+    };
+    const q = n => `"${n}"`;
+    if (evs.length > 5) {
+      const c = { add: 0, del: 0, other: 0 };
+      evs.forEach(e => { if (e.k === 'add') c.add++; else if (e.k === 'del') c.del++; else c.other++; });
+      const parts = [];
+      if (c.add) parts.push(`agregó ${c.add}`);
+      if (c.del) parts.push(`eliminó ${c.del}`);
+      if (c.other) parts.push(`modificó ${c.other}`);
+      add(parts.join(', ') + ' registro(s) de invitados/mesas');
+    } else {
+      evs.forEach(e => {
+        const o = e.kind === 't' ? 'la mesa/fila ' : '';
+        const txt = {
+          add: e.kind === 't' ? `creó la mesa/fila ${q(e.name)}` : `agregó a ${q(e.name)}`,
+          del: e.kind === 't' ? `eliminó la mesa/fila ${q(e.name)}` : `eliminó a ${q(e.name)}`,
+          llego: `marcó la llegada de ${q(e.name)}`,
+          nollego: `quitó la llegada de ${q(e.name)}`,
+          move: `movió a ${q(e.name)} a ${e.extra}`,
+          rename: `cambió ${o}${q(e.extra || '')} a ${q(e.name)}`,
+          edit: e.kind === 't' ? `editó la mesa/fila ${q(e.name)}` : `editó a ${q(e.name)}`,
+          event: `cambió los datos del evento`
+        }[e.k];
+        add(txt);
+      });
+    }
+    if (s.log.length > 300) s.log.splice(0, s.log.length - 300);
+  },
+
   save(opts) {
     const noStamp = !!(opts && opts.noStamp);
     try {
@@ -183,7 +272,6 @@ const DB = {
     if (!noStamp && typeof this.onChange === 'function') this.onChange();
   },
 
-  // ---------- Marcas para sincronización entre dispositivos ----------
   _hashRec(o) {
     const c = Object.assign({}, o);
     delete c.updatedAt;
@@ -193,41 +281,6 @@ const DB = {
   _evHash() {
     const e = this._data.event;
     return JSON.stringify([e.name || '', e.date || '', e.hora || '', e.lugar || '']);
-  },
-
-  // Detecta qué registros cambiaron (o se borraron) desde la última vez y les pone fecha de modificación.
-  _stamp() {
-    const d = this._data;
-    const s = d && d.sync;
-    if (!s || !s.id) return;
-    const now = Date.now();
-    const seen = {};
-    [['g', d.guests], ['t', d.tables]].forEach(([t, arr]) => {
-      arr.forEach(r => {
-        const key = t + ':' + r.id;
-        seen[key] = true;
-        const h = this._hashRec(r);
-        if (s.hashes[key] !== h) {
-          r.updatedAt = now;
-          s.hashes[key] = h;
-          delete s.tomb[key];
-          s.pending[key] = now;
-        }
-      });
-    });
-    Object.keys(s.hashes).forEach(key => {
-      if (!seen[key]) {
-        delete s.hashes[key];
-        s.tomb[key] = now;
-        s.pending[key] = now;
-      }
-    });
-    const eh = this._evHash();
-    if (s.evHash !== eh) {
-      s.evHash = eh;
-      s.evUpdatedAt = now;
-      s.pending['e:e'] = now;
-    }
   },
 
   get event() { return this.load().event; },
