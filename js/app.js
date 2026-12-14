@@ -1435,6 +1435,7 @@
   // ---------------- Sincronización entre dispositivos ----------------
   function renderSyncUI() {
     const on = !!Sync.cfg();
+    renderActBadge();
     $('#syncOff').classList.toggle('hidden', on);
     $('#syncOn').classList.toggle('hidden', !on);
     const dot = $('#syncDot');
@@ -1510,10 +1511,54 @@
       list.appendChild(div);
     });
   }
-  $('#btnSyncActivity').addEventListener('click', () => { renderActivity(); $('#modalSync').classList.add('hidden'); $('#modalActivity').classList.remove('hidden'); });
-  $('#btnCloseActivity').addEventListener('click', () => { $('#modalActivity').classList.add('hidden'); $('#modalSync').classList.remove('hidden'); });
-  $('#syncDeviceName').addEventListener('change', e => { Sync.setDeviceName(e.target.value); toast('Nombre guardado'); });
+  // ---- Contador de cambios nuevos y opciones de actividad (guardadas en este dispositivo) ----
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const optBadge = () => lsGet('eventos_pwa_act_badge', '1') === '1';
+  const optToasts = () => lsGet('eventos_pwa_act_toasts', '1') === '1';
+  const seenKey = () => 'eventos_pwa_act_seen_' + DB.activeEventId;
+  let activityFrom = 'header';
+
+  function unseenCount() {
+    const s = DB.load().sync;
+    if (!s || !s.log) return 0;
+    let seen = Number(lsGet(seenKey(), 0));
+    if (!seen) { seen = Date.now(); lsSet(seenKey(), String(seen)); } // lo anterior a hoy no es "novedad"
+    return s.log.filter(e => e.dev !== s.dev && e.ts > seen).length;
+  }
+  function markActivitySeen() {
+    const s = DB.load().sync;
+    const maxTs = s && s.log && s.log.length ? Math.max(...s.log.map(e => e.ts)) : 0;
+    lsSet(seenKey(), String(Math.max(Date.now(), maxTs)));
+    renderActBadge();
+  }
+  function renderActBadge() {
+    const on = !!Sync.cfg();
+    $('#btnActivity').classList.toggle('hidden', !on);
+    const b = $('#actBadge');
+    const n = on ? unseenCount() : 0;
+    b.textContent = n > 99 ? '99+' : String(n);
+    b.classList.toggle('hidden', !(on && n > 0 && optBadge()));
+  }
+  function openActivity(from) {
+    activityFrom = from;
+    $('#optActBadge').checked = optBadge();
+    $('#optActToasts').checked = optToasts();
+    renderActivity();
+    markActivitySeen();
+    $('#modalActivity').classList.remove('hidden'); // el resto de ventanas se cierra solo
+  }
+  $('#btnSyncActivity').addEventListener('click', () => openActivity('sync'));
+  $('#btnActivity').addEventListener('click', () => openActivity('header'));
+  $('#btnCloseActivity').addEventListener('click', () => {
+    $('#modalActivity').classList.add('hidden');
+    if (activityFrom === 'sync') $('#modalSync').classList.remove('hidden');
+  });
+  $('#optActBadge').addEventListener('change', e => { lsSet('eventos_pwa_act_badge', e.target.checked ? '1' : '0'); renderActBadge(); });
+  $('#optActToasts').addEventListener('change', e => lsSet('eventos_pwa_act_toasts', e.target.checked ? '1' : '0'));
   Sync.onIncoming = list => {
+    if (!$('#modalActivity').classList.contains('hidden')) { renderActivity(); markActivitySeen(); }
+    if (!optToasts()) return;
     const show = list.slice(-2).map(e => `${e.who}: ${e.txt}`);
     toast(list.length > 2 ? `${list.length} cambios nuevos de otros dispositivos` : '🔔 ' + show.join(' · '));
   };

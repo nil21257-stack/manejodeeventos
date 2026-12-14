@@ -362,7 +362,21 @@ window.Extras = (() => {
   }
 
   // =============== Eventos de UI ===============
+  // Solo una ventana abierta a la vez: al abrirse una, se cierran las demás (evita ventanas apiladas).
+  function initModalGuard() {
+    const modals = Array.from(document.querySelectorAll('.modal'));
+    const obs = new MutationObserver(muts => {
+      muts.forEach(m => {
+        const el = m.target;
+        if (el.classList.contains('hidden')) return;
+        modals.forEach(o => { if (o !== el && !o.classList.contains('hidden')) o.classList.add('hidden'); });
+      });
+    });
+    modals.forEach(m => obs.observe(m, { attributes: true, attributeFilter: ['class'] }));
+  }
+
   function init() {
+    initModalGuard();
     $('#btnStats').addEventListener('click', () => { renderStats(); $('#modalStats').classList.remove('hidden'); });
     $('#btnCloseStats').addEventListener('click', () => $('#modalStats').classList.add('hidden'));
 

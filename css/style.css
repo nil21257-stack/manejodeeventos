@@ -610,3 +610,8 @@ button.stat{
 button.stat:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.3), 0 2px 4px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.06)}
 .filter-note{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:7px 12px;border-radius:var(--radius-sm);background:rgba(201,161,90,.12);border:1px solid rgba(201,161,90,.3);font-size:12.5px;color:var(--gold-soft)}
 .filter-note.hidden{display:none}
+
+.act-badge{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;border:2px solid var(--ink);box-sizing:content-box}
+.act-badge.hidden{display:none}
+.switch-row{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:14px;color:var(--paper-dim);cursor:pointer}
+.switch-row input{width:20px;height:20px;accent-color:var(--gold);flex-shrink:0}

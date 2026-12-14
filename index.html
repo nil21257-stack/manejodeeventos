@@ -30,6 +30,7 @@
   <div class="header-actions">
     <button id="btnReception" class="icon-btn" aria-label="Modo recepción" title="Modo recepción">✅</button>
     <button id="btnSync" class="icon-btn sync-btn" aria-label="Sincronizar dispositivos" title="Sincronizar">🔄<span id="syncDot" class="sync-dot hidden"></span></button>
+    <button id="btnActivity" class="icon-btn sync-btn hidden" aria-label="Actividad" title="Actividad">📜<span id="actBadge" class="act-badge hidden">0</span></button>
     <button id="btnSettings" class="icon-btn" aria-label="Ajustes del evento" title="Ajustes">⚙</button>
   </div>
 </header>
@@ -327,6 +328,8 @@
   <div class="modal-card">
     <button class="modal-close-x" data-close="btnCloseActivity" aria-label="Cerrar">✕</button>
     <h3>Actividad</h3>
+    <label class="switch-row"><input type="checkbox" id="optActBadge"><span>Mostrar contador en el botón 📜</span></label>
+    <label class="switch-row"><input type="checkbox" id="optActToasts"><span>Avisos emergentes de cambios de otros</span></label>
     <div id="activityList" class="activity-list"></div>
     <div class="modal-actions"><button id="btnCloseActivity" class="btn-ghost">Cerrar</button></div>
   </div>

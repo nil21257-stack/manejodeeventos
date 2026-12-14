@@ -57,6 +57,7 @@ const Sync = {
     if (!key) throw new Error('Escribe la clave que pusiste en el script.');
     const id = 'sy' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     DB.load().sync = this._newState(url, key, id);
+    try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
     DB.save();           // _stamp marca todo lo existente como pendiente de subir
     this.start();
     this.syncNow();
@@ -83,6 +84,7 @@ const Sync = {
     const st = this._newState(o.u, o.k, o.i);
     st.role = o.r === 'c' ? 'collab' : 'admin';
     DB.load().sync = st;
+    try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
     st.evHash = DB._evHash();   // el nombre por defecto local NO debe pisar el del evento remoto
     DB.save({ noStamp: true });
     this.start();
