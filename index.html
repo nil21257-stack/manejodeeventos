@@ -38,7 +38,12 @@
 
   <!-- INVITADOS -->
   <section id="view-invitados" class="view active">
+    <div id="alertBanner" class="alert-banner hidden"></div>
     <div class="view-head">
+      <div class="progress-card">
+        <div class="progress-top"><span id="progText">0 / 0 · 0 %</span><button id="btnStats" class="link-btn" type="button">📊 Estadísticas</button></div>
+        <div class="progress-bar"><div id="progFill"></div></div>
+      </div>
       <div class="stat-row">
         <div class="stat"><strong id="statTotal">0</strong><span id="statTotalLabel">invitados</span></div>
         <div class="stat"><strong id="statMesas">0</strong><span>mesas/filas</span></div>
@@ -77,7 +82,20 @@
         <button id="btnAddTable" class="btn-ghost">+ Mesa/Fila</button>
       </div>
     </div>
+    <div class="seg-toggle">
+      <button id="segCards" class="seg-btn active" type="button">Tarjetas</button>
+      <button id="segSalon" class="seg-btn" type="button">Salón</button>
+    </div>
     <div id="tablesFloor" class="tables-floor"></div>
+    <div id="salonView" class="hidden">
+      <div class="salon-tools">
+        <button id="btnSalonArrange" class="btn-ghost" type="button">✋ Acomodar mesas</button>
+        <button id="btnSalonReset" class="btn-ghost hidden" type="button">Orden automático</button>
+      </div>
+      <div class="salon-legend"><span><i class="lg empty"></i>vacía</span><span><i class="lg partial"></i>con lugares</span><span><i class="lg full"></i>llena</span><span><i class="lg over"></i>sobrecupo</span></div>
+      <div id="salonWrap" class="salon-wrap"></div>
+      <p class="hint">Toca una mesa para ver y mover a sus invitados. Con "Acomodar mesas" puedes arrastrarlas para que se parezcan a tu salón.</p>
+    </div>
     <p id="emptyTables" class="empty-state hidden">
       Todavía no hay mesas ni filas creadas.<br>Impórtalas desde tu lista o agrega una manualmente.
     </p>
@@ -283,6 +301,26 @@
   </div>
 </div>
 
+<!-- Modal: estadísticas -->
+<div id="modalStats" class="modal hidden">
+  <div class="modal-card modal-card-tall">
+    <button class="modal-close-x" data-close="btnCloseStats" aria-label="Cerrar">✕</button>
+    <h3>Estadísticas</h3>
+    <div id="statsBody" class="stats-body"></div>
+    <div class="modal-actions"><button id="btnCloseStats" class="btn-ghost">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- Modal: manual de uso -->
+<div id="modalHelp" class="modal hidden">
+  <div class="modal-card modal-card-tall">
+    <button class="modal-close-x" data-close="btnCloseHelp" aria-label="Cerrar">✕</button>
+    <h3>Manual de uso</h3>
+    <div id="helpBody" class="help-body"></div>
+    <div class="modal-actions"><button id="btnCloseHelp" class="btn-ghost">Cerrar</button></div>
+  </div>
+</div>
+
 <!-- Modal: actividad -->
 <div id="modalActivity" class="modal hidden">
   <div class="modal-card">
@@ -341,6 +379,8 @@
   <div class="modal-card">
     <button class="modal-close-x" data-close="btnCancelSettings" aria-label="Cerrar">✕</button>
     <h3>Ajustes del evento</h3>
+    <button id="btnHelp" class="btn-ghost full" type="button" style="margin-bottom:6px;">📖 Manual de uso</button>
+    <p class="hint" id="backupInfo"></p>
     <label>Nombre del evento<input id="settingsEventName" type="text" placeholder="Ej: Boda de Ana y Luis"></label>
     <div class="field-row">
       <label>Fecha<input id="settingsEventDate" type="date"></label>
@@ -395,6 +435,8 @@
 
     <div class="modal-actions">
       <button id="btnExportBackup" class="btn-ghost">Exportar respaldo</button>
+      <button id="btnRestoreBackup" class="btn-ghost">Restaurar respaldo</button>
+      <input type="file" id="fileRestoreBackup" accept=".json,application/json" class="hidden">
       <button id="btnShareSummary" class="btn-ghost">Compartir / Exportar</button>
       <div class="spacer"></div>
       <button id="btnCancelSettings" class="btn-ghost">Cerrar</button>
@@ -445,6 +487,20 @@
         <small>Nombre del evento, fecha, lugar, todas las mesas/filas e invitados — listo para imprimir o enviar</small>
       </span>
     </button>
+    <button id="btnSignsPdf" class="share-option-btn">
+      <span class="share-option-icon">🪧</span>
+      <span class="share-option-text">
+        <strong>Letreros de mesa/fila (PDF)</strong>
+        <small>Una hoja grande por mesa o fila, para colocar sobre cada una</small>
+      </span>
+    </button>
+    <button id="btnCardsPdf" class="share-option-btn">
+      <span class="share-option-icon">🏷️</span>
+      <span class="share-option-text">
+        <strong>Tarjetas de puesto (PDF)</strong>
+        <small>Una tarjeta por invitado con su nombre y mesa/asiento, lista para recortar</small>
+      </span>
+    </button>
     <button id="btnGenerateCsv" class="share-option-btn">
       <span class="share-option-icon">📋</span>
       <span class="share-option-text">
@@ -475,9 +531,10 @@
     <h2 id="receptionEventName">Recepción</h2>
     <button id="btnExitReception" class="btn-ghost">Salir</button>
   </div>
-  <input id="receptionSearch" type="search" placeholder="Buscar invitado por nombre…" autocomplete="off">
+  <input id="receptionSearch" type="search" inputmode="search" enterkeyhint="search" placeholder="Escribe el nombre del invitado…" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="reception-stats">
     <span id="receptionStat"></span>
+    <div class="progress-bar"><div id="recFill"></div></div>
   </div>
   <ul id="receptionList" class="guest-list reception-list"></ul>
 </div>
@@ -487,5 +544,6 @@
 <script src="js/importers.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/app.js"></script>
+<script src="js/extras.js"></script>
 </body>
 </html>

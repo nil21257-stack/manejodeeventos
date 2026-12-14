@@ -12,6 +12,8 @@ const Sync = {
   lastOk: 0,
   onApplied: null,     // () => re-render
   onState: null,       // () => actualizar indicador
+  downSince: 0,        // desde cuándo no logra sincronizar (0 = bien)
+  onNotice: null,      // (texto) => avisar (ej. reconexión)
   onIncoming: null,    // (entradas del historial de OTROS dispositivos) => avisar
 
   cfg() {
@@ -38,7 +40,9 @@ const Sync = {
   _setState(st, err) {
     this.state = st;
     if (err !== undefined) this.lastError = err;
-    if (st === 'ok') this.lastOk = Date.now();
+    if (st === 'ok') { this.lastOk = Date.now(); this.downSince = 0; }
+    if ((st === 'error' || st === 'offline') && !this.downSince) this.downSince = Date.now();
+    if (st === 'off') this.downSince = 0;
     if (this.onState) this.onState();
   },
 
@@ -170,14 +174,17 @@ const Sync = {
       const incoming = firstPull ? [] : (this._incoming || []);
       cur.since = json.now;
       DB.save({ noStamp: true });
+      const wasDown = !!this.downSince;
       this._setState('ok', '');
+      if (wasDown && this.onNotice) this.onNotice(recs.length ? `Reconectado: se subieron ${recs.length} cambio(s)` : 'Reconectado: todo al día');
       if (changed) this.lastActivity = Date.now();
       if (changed && this.onApplied) this.onApplied();
       if (incoming.length && this.onIncoming) this.onIncoming(incoming);
       return true;
     } catch (e) {
       console.warn('Sync:', e);
-      this._setState('error', String(e.message || e));
+      const msg = String(e.message || e);
+      this._setState('error', /Failed to fetch|NetworkError|Load failed/i.test(msg) ? 'No se pudo conectar con Google (¿sin internet?)' : msg);
       return false;
     } finally {
       this.busy = false;

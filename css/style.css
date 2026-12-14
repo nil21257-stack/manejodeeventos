@@ -524,3 +524,76 @@ main{max-width:640px;margin:0 auto;padding:16px 16px 24px;}
 .activity-list{max-height:55vh;overflow:auto;margin-bottom:10px}
 .activity-item{padding:8px 2px;border-bottom:1px solid rgba(201,161,90,.15);font-size:14px;line-height:1.35}
 .activity-item small{display:block;color:var(--gold-soft);opacity:.8;font-size:12px}
+
+/* ---- Progreso / avisos ---- */
+.progress-card{margin-bottom:10px}
+.progress-top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--gold-soft);margin-bottom:6px}
+.link-btn{background:none;border:none;color:var(--gold);font-size:12.5px;padding:4px 2px;text-decoration:underline;cursor:pointer}
+.progress-bar{height:9px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden}
+#progFill,#recFill{height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--gold));border-radius:99px;transition:width .35s}
+.alert-banner{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 0 12px;padding:9px 12px;border-radius:var(--radius-sm);background:rgba(201,161,90,.14);border:1px solid rgba(201,161,90,.35);font-size:13px;color:var(--gold-soft)}
+.alert-banner.danger{background:rgba(180,69,63,.18);border-color:rgba(180,69,63,.55);color:#f0c8c4}
+.alert-banner.hidden{display:none}
+
+/* ---- Recepción ---- */
+#receptionSearch{font-size:20px;padding:14px 16px}
+.reception-stats{font-size:14px;color:var(--gold-soft)}
+.reception-stats .progress-bar{margin-top:8px}
+.reception-list .guest-row{gap:12px}
+.reception-list .guest-name{font-size:18px;font-weight:600}
+.reception-list .guest-table{font-size:15px;color:var(--gold-soft)}
+.guest-nota{font-size:13px;color:var(--paper-dim);margin-top:2px}
+.checkin-btn{flex-shrink:0;min-width:92px;height:50px;border-radius:14px;font-size:16px;font-weight:700;color:var(--ink);
+  background:linear-gradient(180deg,var(--gold-soft),var(--gold));border:none;
+  box-shadow:0 3px 0 rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+.checkin-btn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.3)}
+.checkin-btn.done{background:transparent;color:var(--ok);border:1.5px solid var(--ok);box-shadow:none}
+
+/* ---- Estadísticas ---- */
+.stats-body{max-height:60vh;overflow:auto;margin-bottom:10px}
+.st-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.st-cell{background:var(--ink-2);border:1px solid rgba(201,161,90,.18);border-radius:var(--radius-sm);padding:8px 4px;text-align:center}
+.st-cell strong{display:block;font-family:var(--font-display);color:var(--gold);font-size:17px}
+.st-cell span{font-size:10.5px;color:var(--paper-dim)}
+.st-title{margin:16px 0 8px;font-size:13px;color:var(--gold-soft);letter-spacing:.3px;text-transform:uppercase}
+.st-row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+.st-lbl{flex:0 0 34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-bar{flex:1;height:8px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden}
+.st-fill{height:100%;background:var(--gold);border-radius:99px}
+.st-fill.ok{background:var(--ok)}
+.st-num{flex:0 0 46px;text-align:right;color:var(--paper-dim);font-size:12px}
+.st-line{font-size:13px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.st-details{margin-top:14px}
+.st-details summary{cursor:pointer;color:var(--gold-soft);padding:6px 0}
+
+/* ---- Ayuda ---- */
+.help-body{max-height:62vh;overflow:auto;margin-bottom:10px}
+.help-sec{border-bottom:1px solid rgba(201,161,90,.18);padding:2px 0}
+.help-sec summary{cursor:pointer;padding:11px 2px;font-weight:600;color:var(--gold-soft)}
+.help-content{font-size:14px;line-height:1.5;color:var(--paper-dim);padding:0 2px 12px}
+.help-content p{margin:0 0 10px}
+
+/* ---- Selector Tarjetas / Salón ---- */
+.seg-toggle{display:flex;gap:0;margin:0 0 12px;border:1px solid rgba(201,161,90,.3);border-radius:999px;overflow:hidden}
+.seg-btn{flex:1;padding:8px 0;background:transparent;border:none;color:var(--paper-dim);font-size:13px}
+.seg-btn.active{background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:var(--ink);font-weight:700}
+.salon-tools{display:flex;gap:8px;margin-bottom:8px}
+.salon-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:var(--paper-dim);margin-bottom:10px}
+.salon-legend .lg{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.lg.empty{background:#6c766f}.lg.partial{background:var(--gold)}.lg.full{background:var(--ok)}.lg.over{background:var(--danger)}
+.salon-wrap{position:relative;width:100%;border:1px dashed rgba(201,161,90,.3);border-radius:var(--radius);background:rgba(255,255,255,.02);overflow:hidden}
+.salon-wrap.arranging{background:repeating-linear-gradient(0deg,transparent 0 23px,rgba(255,255,255,.05) 23px 24px),repeating-linear-gradient(90deg,transparent 0 23px,rgba(255,255,255,.05) 23px 24px)}
+.salon-table{position:absolute;transform:translate(-50%,-50%);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;
+  border:2px solid;box-shadow:0 3px 6px rgba(0,0,0,.35);user-select:none;-webkit-user-select:none}
+.salon-table.fila{border-radius:12px}
+.salon-table .st-name{font-size:11px;font-weight:700;line-height:1.1;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.salon-table .st-occ{font-size:12px;opacity:.9}
+.salon-table .st-arr{font-size:10px;opacity:.85}
+.salon-table.empty{background:#2a332e;border-color:#6c766f;color:#c9d0cb}
+.salon-table.partial{background:rgba(201,161,90,.22);border-color:var(--gold);color:var(--gold-soft)}
+.salon-table.full{background:rgba(92,143,107,.28);border-color:var(--ok);color:#cfe8d6}
+.salon-table.over{background:rgba(180,69,63,.3);border-color:var(--danger);color:#f3c9c5}
+.salon-table .chair{position:absolute;width:9px;height:9px;border-radius:50%;transform:translate(-50%,-50%);background:transparent;border:1.5px solid currentColor;opacity:.6}
+.salon-table .chair.on{background:currentColor;opacity:.95}
+.salon-wrap.arranging .salon-table{touch-action:none;cursor:grab;outline:2px dashed rgba(228,207,160,.5);outline-offset:3px}
+.salon-table.dragging{z-index:5;cursor:grabbing;box-shadow:0 8px 16px rgba(0,0,0,.5)}

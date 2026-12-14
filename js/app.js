@@ -1164,18 +1164,19 @@
     const q = normalizeName($('#receptionSearch').value.trim());
     const guests = DB.guests.filter(g => !q || normalizeName(g.nombre).includes(q));
 
-    const mains = guests.filter(g => !g.companionOf).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    // Grupos (invitado + su acompañante); los pendientes van primero
     const byId = new Map(guests.map(g => [g.id, g]));
-    const usedCompanionIds = new Set();
-    const ordered = [];
-    mains.forEach(g => {
-      ordered.push(g);
-      if (g.companionId && byId.has(g.companionId)) {
-        ordered.push(byId.get(g.companionId));
-        usedCompanionIds.add(g.companionId);
-      }
+    const used = new Set();
+    const groups = [];
+    guests.filter(g => !g.companionOf).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).forEach(g => {
+      const grp = [g];
+      if (g.companionId && byId.has(g.companionId)) { grp.push(byId.get(g.companionId)); used.add(g.companionId); }
+      groups.push(grp);
     });
-    guests.filter(g => g.companionOf && !usedCompanionIds.has(g.id)).forEach(g => ordered.push(g));
+    guests.filter(g => g.companionOf && !used.has(g.id)).forEach(g => groups.push([g]));
+    const pending = groups.filter(grp => grp.some(g => !g.llego));
+    const done = groups.filter(grp => grp.every(g => g.llego));
+    const ordered = pending.concat(done).flat();
 
     const list = $('#receptionList');
     list.innerHTML = '';
@@ -1184,22 +1185,52 @@
       const li = document.createElement('li');
       li.className = 'guest-row' + (g.llego ? ' arrived' : '') + (isCompanion ? ' companion-row' : '');
       li.innerHTML = `
-        <div class="guest-avatar ${g.llego ? 'checked' : ''}">${g.llego ? '✓' : (initials(g.nombre) || '?')}</div>
         <div class="guest-info">
           <div class="guest-name"></div>
-          <div class="guest-table ${g.mesa ? '' : 'unassigned'}"></div>
-        </div>`;
+          <div class="guest-table"></div>
+        </div>
+        <button class="checkin-btn" type="button"></button>`;
       li.querySelector('.guest-name').textContent = (isCompanion ? '↳ ' : '') + (isAutoCompanionName(g) ? 'Acompañante' : (g.titulo ? `${g.titulo} ${g.nombre}` : g.nombre));
-      li.querySelector('.guest-table').textContent = g.mesa || 'Sin mesa/fila asignada';
-      if (!g.llego) li.querySelector('.guest-avatar').style.background = avatarColor(g.nombre);
-      li.addEventListener('click', () => {
-        DB.toggleCheckin(g.id);
-        renderReceptionList();
-      });
+      const t = li.querySelector('.guest-table');
+      const place = g.mesa ? (g.asiento ? `${g.mesa} · asiento ${g.asiento}` : g.mesa) : 'Sin mesa/fila asignada';
+      t.textContent = '📍 ' + place + (g.categoria ? '  ·  ' + g.categoria : '');
+      t.className = 'guest-table' + (g.mesa ? '' : ' unassigned');
+      if (g.nota) {
+        const n = document.createElement('div');
+        n.className = 'guest-nota';
+        n.textContent = '📝 ' + g.nota;
+        li.querySelector('.guest-info').appendChild(n);
+      }
+      const btn = li.querySelector('.checkin-btn');
+      btn.textContent = g.llego ? '✓ Llegó' : 'Llegó';
+      btn.classList.toggle('done', !!g.llego);
+      const toggle = ev => {
+        ev.stopPropagation();
+        const nowArrived = DB.toggleCheckin(g.id);
+        if (nowArrived && $('#receptionSearch').value.trim()) {
+          // flujo rápido: limpia la búsqueda y deja listo para el siguiente invitado
+          $('#receptionSearch').value = '';
+          renderReceptionList();
+          $('#receptionSearch').focus();
+        } else {
+          renderReceptionList();
+        }
+      };
+      btn.addEventListener('click', toggle);
+      li.addEventListener('click', toggle);
       list.appendChild(li);
     });
+    if (!ordered.length) {
+      const li = document.createElement('li');
+      li.className = 'empty-state';
+      li.textContent = q ? 'Nadie coincide con esa búsqueda.' : 'Aún no hay invitados.';
+      list.appendChild(li);
+    }
+    const total = DB.guests.length;
     const llegaron = DB.guests.filter(g => g.llego).length;
-    $('#receptionStat').textContent = `${llegaron} de ${DB.guests.length} han llegado`;
+    const pct = total ? Math.round(llegaron * 100 / total) : 0;
+    $('#receptionStat').textContent = `${llegaron} / ${total} han llegado · ${pct} %  ·  faltan ${total - llegaron}`;
+    $('#recFill').style.width = pct + '%';
   }
 
   $('#btnReception').addEventListener('click', () => {
@@ -1452,8 +1483,8 @@
       list.appendChild(div);
     });
   }
-  $('#btnSyncActivity').addEventListener('click', () => { renderActivity(); $('#modalActivity').classList.remove('hidden'); });
-  $('#btnCloseActivity').addEventListener('click', () => $('#modalActivity').classList.add('hidden'));
+  $('#btnSyncActivity').addEventListener('click', () => { renderActivity(); $('#modalSync').classList.add('hidden'); $('#modalActivity').classList.remove('hidden'); });
+  $('#btnCloseActivity').addEventListener('click', () => { $('#modalActivity').classList.add('hidden'); $('#modalSync').classList.remove('hidden'); });
   $('#syncDeviceName').addEventListener('change', e => { Sync.setDeviceName(e.target.value); toast('Nombre guardado'); });
   Sync.onIncoming = list => {
     const show = list.slice(-2).map(e => `${e.who}: ${e.txt}`);
@@ -1466,8 +1497,11 @@
     renderGuests();
     renderTables();
     renderSyncUI();
+    if (window.Extras) Extras.render();
   }
 
+  window.AppUI = { toast, renderAll, openTableDetail, loadScriptOnce, shareOrDownloadFile, isAutoCompanionName, avatarColor };
+  Sync.onNotice = msg => toast(msg);
   renderAll();
   Sync.init();
   renderSyncUI();

@@ -408,6 +408,7 @@ const DB = {
     const g = this.guests.find(x => x.id === id);
     if (!g) return;
     g.llego = !g.llego;
+    g.llegoAt = g.llego ? Date.now() : null; // hora de llegada (para estadísticas)
     this.save();
     return g.llego;
   },
@@ -490,6 +491,32 @@ const DB = {
     this.guests.forEach(g => { if (g.mesa.toLowerCase() === t.name.toLowerCase()) g.mesa = ''; });
     const i = this.load().tables.findIndex(x => x.id === id);
     if (i > -1) this._data.tables.splice(i, 1);
+    this.save();
+  },
+
+  // Posición de la mesa en el plano del salón (x: fracción del ancho, y: en unidades de ancho)
+  setTablePos(id, x, y) {
+    const t = this.tables.find(z => z.id === id);
+    if (!t) return;
+    t.x = Math.round(x * 1000) / 1000;
+    t.y = Math.round(y * 1000) / 1000;
+    this.save();
+  },
+
+  clearTablePositions() {
+    this.tables.forEach(t => { delete t.x; delete t.y; });
+    this.save();
+  },
+
+  // Reemplaza los datos del evento activo con un respaldo (conserva la sincronización de este dispositivo)
+  restoreBackup(obj) {
+    if (!obj || !Array.isArray(obj.guests) || !Array.isArray(obj.tables)) throw new Error('Archivo de respaldo inválido');
+    const sync = this.load().sync;
+    const data = { event: obj.event || { name: 'Mi evento', date: '' }, guests: obj.guests, tables: obj.tables };
+    if (sync) data.sync = sync;
+    this._data = null;
+    localStorage.setItem(dataKey(this.activeEventId), JSON.stringify(data));
+    this.load();
     this.save();
   },
 
