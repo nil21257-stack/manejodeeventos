@@ -88,7 +88,10 @@ pediste.
 4. En los demás dispositivos usa el código del evento. Gana el cambio más reciente por invitado/mesa.
 
 ### Link de solo lectura (v45)
-`ver.html` es una página de consulta: con la clave de lectura (script v4) muestra el avance y quién llegó (solo nombre, mesa y llegada; sin contacto, notas ni historial) y nunca envía cambios. En 🔄 → **Copiar link de solo lectura**. El servidor ignora cualquier escritura con esa clave. Si el link se filtra, cambia la clave de lectura.
+`ver.html` es una página de consulta: con la clave de lectura (script v4) muestra el avance y quién llegó (solo nombre, mesa y llegada; sin contacto, notas ni historial) y nunca envía cambios. En 🔄 → **Copiar link de solo lectura** (formato corto `ver.html#V1.…`, ~120 caracteres; los links largos `EVR.` anteriores siguen funcionando). El servidor ignora cualquier escritura con esa clave. Si el link se filtra, cambia la clave de lectura.
+
+### Personas con acceso (v47, script v5)
+En 🔄 → 👥 Personas con acceso, el administrador crea una clave por persona (colaborador o solo lectura), ligada a un evento. El script guarda solo el hash en la pestaña `personas`; el nombre en el historial lo pone el servidor; revocar es inmediato y no afecta a los demás. Las claves compartidas anteriores siguen funcionando. Para actualizar: pegar el script nuevo y crear una nueva versión de la implementación.
 
 ### Seguridad (v44)
 - **Roles reales:** la clave de colaborador no puede eliminar nada; el servidor lo rechaza y devuelve el registro. El código de colaborador solo lleva esa clave.

@@ -1467,11 +1467,17 @@
     dot.classList.toggle('hidden', !on);
     dot.className = 'sync-dot' + (on ? ' ' + Sync.state : ' hidden');
     $('#syncDeviceName').value = Sync.deviceName();
+    const pers = on && Sync.cfg().persona;
+    $('#syncDeviceBox').classList.toggle('hidden', !!pers);
+    $('#syncPersonaHint').classList.toggle('hidden', !pers);
+    $('#syncPersonaHint').textContent = pers ? 'Conectado como ' + pers + '. Tu nombre en el historial lo pone el servidor.' : '';
     if (on) {
       const collab = Sync.role() === 'collab';
       const cfg0 = Sync.cfg();
       $('#btnSyncCodeAdmin').classList.toggle('hidden', collab);
       $('#syncKeysBox').classList.toggle('hidden', collab);
+      $('#syncPeopleBox').classList.toggle('hidden', collab);
+      $('#btnSyncCodeCollab').classList.toggle('hidden', collab && !!cfg0.persona);
       const hasView = !!(cfg0 && cfg0.rkey);
       $('#btnSyncViewLink').classList.toggle('hidden', collab);
       $('#syncViewHint').textContent = collab ? '' : (hasView
@@ -1480,7 +1486,8 @@
       const cfg = Sync.cfg();
       $('#syncScriptWarn').textContent = (!collab && cfg && cfg.srvV !== undefined && cfg.srvV < 3)
         ? '⚠ Tu script es de una versión anterior: los roles solo se aplican en pantalla y las claves no son estrictas. Actualízalo (Copiar código del script) y cambia las claves aquí abajo.'
-        : (!collab && cfg && cfg.srvV === 3 ? 'Tu script es la versión 3. Para el link de solo lectura, actualízalo a la versión 4 (Copiar código del script).' : '');
+        : (!collab && cfg && cfg.srvV === 3 ? 'Tu script es la versión 3. Para el link de solo lectura, actualízalo a la versión 4 (Copiar código del script).'
+          : (!collab && cfg && cfg.srvV === 4 ? 'Tu script es la versión 4. Para crear accesos por persona, actualízalo a la versión 5 (Copiar código del script) y crea una nueva versión de la implementación.' : ''));
       $('#syncRoleHint').textContent = collab
         ? 'Rol: colaborador (puede agregar, editar y marcar llegadas, pero no eliminar).'
         : 'Rol: administrador. El código de colaborador no permite eliminar invitados ni mesas/filas.';
@@ -1551,6 +1558,58 @@
     $('#modalSync').classList.add('hidden');
     renderAll();
     toast('Unido al evento compartido — descargando datos…');
+  });
+  // ---- Personas con acceso ----
+  const fmtVisto = t => {
+    if (!t) return 'sin conectarse aún';
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? 'conectado ahora' : m < 60 ? 'hace ' + m + ' min' : new Date(t).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+  async function renderPeople() {
+    const box = $('#personList');
+    box.textContent = 'Cargando…';
+    let list;
+    try { list = await Sync.listPersonas(); }
+    catch (e) { box.textContent = ''; const p = document.createElement('p'); p.className = 'hint'; p.textContent = e.message; box.appendChild(p); return; }
+    box.textContent = '';
+    if (!list.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Aún no hay personas en este evento.'; box.appendChild(p); return; }
+    list.forEach(pe => {
+      const row = document.createElement('div');
+      row.className = 'activity-item';
+      const head = document.createElement('div');
+      head.textContent = pe.n + ' · ' + (pe.r === 'lectura' ? 'solo lectura' : 'colaborador') + (pe.estado === 'activo' ? '' : ' · REVOCADO');
+      const sm = document.createElement('small');
+      sm.textContent = fmtVisto(pe.visto);
+      row.appendChild(head); row.appendChild(sm);
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
+      const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-ghost'; b.textContent = label; b.addEventListener('click', fn); bar.appendChild(b); };
+      if (pe.estado === 'activo' && pe.code) mk('📋 Copiar', async () => { if (await copyText(pe.code)) toast('Copiado el acceso de ' + pe.n); });
+      if (pe.estado === 'activo' && !pe.code) { const i = document.createElement('small'); i.textContent = 'El acceso solo se puede copiar desde el dispositivo donde se creó.'; bar.appendChild(i); }
+      if (pe.estado === 'activo') mk('⛔ Revocar', async () => {
+        if (!confirm('¿Revocar el acceso de ' + pe.n + '? Dejará de sincronizar de inmediato.')) return;
+        try { await Sync.personaOp('p.revoke', pe.pid); toast('Acceso revocado'); } catch (e) { toast(e.message); }
+        renderPeople();
+      });
+      else mk('↩ Reactivar', async () => { try { await Sync.personaOp('p.restore', pe.pid); toast('Acceso reactivado'); } catch (e) { toast(e.message); } renderPeople(); });
+      mk('🗑 Quitar', async () => {
+        if (!confirm('¿Quitar a ' + pe.n + ' de la lista? Su acceso queda cancelado.')) return;
+        try { await Sync.personaOp('p.del', pe.pid); } catch (e) { toast(e.message); }
+        renderPeople();
+      });
+      row.appendChild(bar);
+      box.appendChild(row);
+    });
+  }
+  $('#syncPeopleBox').addEventListener('toggle', () => { if ($('#syncPeopleBox').open) renderPeople(); });
+  $('#btnAddPerson').addEventListener('click', async () => {
+    try {
+      const r = await Sync.addPersona($('#personName').value, $('#personRole').value);
+      $('#personName').value = '';
+      const ok = await copyText(r.code);
+      toast(ok ? 'Acceso creado y copiado. Envíaselo a esa persona.' : 'Acceso creado');
+    } catch (e) { toast(e.message); }
+    renderPeople();
   });
   $('#btnSyncCodeAdmin').addEventListener('click', async () => { if (await copyText(Sync.code('admin'))) toast('Código de administrador copiado'); });
   $('#btnSyncCodeCollab').addEventListener('click', async () => { if (await copyText(Sync.code('collab'))) toast('Código de colaborador copiado'); });

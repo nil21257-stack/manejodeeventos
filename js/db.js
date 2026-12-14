@@ -238,7 +238,7 @@ const DB = {
   },
 
   _logEvents(s, evs, now) {
-    const who = (typeof Sync !== 'undefined' && Sync.deviceName) ? Sync.deviceName() : 'Dispositivo';
+    const who = (s && s.persona) ? s.persona : ((typeof Sync !== 'undefined' && Sync.deviceName) ? Sync.deviceName() : 'Dispositivo');
     const add = txt => {
       const id = 'l' + now.toString(36) + Math.random().toString(36).slice(2, 6);
       const e = { id, ts: now, dev: s.dev || '', who, txt };

@@ -341,10 +341,13 @@
   <div class="modal-card">
     <button class="modal-close-x" data-close="btnCloseSync" aria-label="Cerrar">✕</button>
     <h3>Sincronizar dispositivos</h3>
+    <div id="syncDeviceBox">
     <label>Nombre de este dispositivo
       <input id="syncDeviceName" type="text" maxlength="30" placeholder="Ej: Recepción 1, Ana">
     </label>
     <p class="hint">Es el nombre que verán los demás en el historial de cambios.</p>
+    </div>
+    <p class="hint hidden" id="syncPersonaHint"></p>
     <div id="syncOff">
       <p class="hint">Usa la misma lista en 2 o 3 celulares. Los datos se guardan en una hoja de <strong>tu</strong> cuenta de Google
         mediante un script gratis; sin internet la app sigue funcionando y se pone al día al reconectar.</p>
@@ -399,6 +402,17 @@
         </div>
         <button id="btnGenReadOnly" class="btn-ghost full" type="button" style="margin-bottom:8px;">🎲 Solo la clave de lectura (sin cambiar las otras)</button>
         <button id="btnApplyKeys" class="btn-ghost full" type="button">✅ Aplicar claves</button>
+      </details>
+      <details id="syncPeopleBox" class="hint" style="margin-bottom:10px;">
+        <summary><strong>👥 Personas con acceso</strong></summary>
+        <p class="hint" id="peopleHint" style="margin-top:8px;">Cada persona recibe su propia clave: su nombre sale en el historial y puedes revocarla sin afectar a las demás. Funciona con el script versión 5.</p>
+        <input id="personName" type="text" maxlength="40" placeholder="Nombre (Ej: Ana, recepción)" autocomplete="off" style="margin-bottom:8px;">
+        <select id="personRole" style="margin-bottom:8px;width:100%;">
+          <option value="colab">Colaborador (agrega, edita y marca llegadas; no elimina)</option>
+          <option value="lectura">Solo lectura (link de consulta)</option>
+        </select>
+        <button id="btnAddPerson" class="btn-ghost full" type="button" style="margin-bottom:8px;">➕ Crear acceso y copiar</button>
+        <div id="personList"></div>
       </details>
       <button id="btnSyncActivity" class="btn-ghost full" type="button" style="margin-bottom:8px;">📜 Ver actividad</button>
       <button id="btnSyncNow" class="btn-ghost full" type="button" style="margin-bottom:8px;">🔄 Sincronizar ahora</button>

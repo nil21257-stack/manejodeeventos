@@ -10,6 +10,12 @@
 
   function parse(text) {
     try {
+      const sh = String(text || '').match(/V1\.([A-Za-z0-9_\-]+)\.([A-Za-z0-9]+)\.([A-Za-z0-9_\-]+)/);
+      if (sh) {
+        const o = { u: 'https://script.google.com/macros/s/' + sh[1] + '/exec', k: sh[2], i: sh[3] };
+        if (!Safe.validScriptUrl(o.u) || !Safe.strongKey(o.k) || !Safe.id(o.i)) return null;
+        return { u: o.u, k: o.k, i: o.i, n: '', raw: 'V1.' + sh[1] + '.' + sh[2] + '.' + sh[3] };
+      }
       const m = String(text || '').match(/EVR\.([A-Za-z0-9_\-]+)/);
       if (!m) return null;
       const o = JSON.parse(b64urlDecode(m[1]));

@@ -97,12 +97,19 @@ const Sync = {
   },
 
   // Enlace de solo lectura (página ver.html). La clave va después del # (no viaja a ningún servidor al abrir la página).
+  // Formato corto V1.<id del script>.<clave>.<id del evento>; si algo no encaja, formato largo EVR.
   viewLink() {
     const s = this.cfg();
     if (!s || !s.rkey || s.role === 'collab') return '';
-    const o = { u: s.url, k: s.rkey, i: s.id, n: DB.event.name || '' };
+    return this._viewLinkWith(s, s.rkey);
+  },
+  _viewLinkWith(s, rkey) {
+    const base = new URL('ver.html', location.href).href.split('#')[0];
+    const m = String(s.url).match(/^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_\-]+)\/exec\/?$/);
+    if (m && /^[A-Za-z0-9]+$/.test(rkey) && /^[A-Za-z0-9_\-]+$/.test(s.id)) return base + '#V1.' + m[1] + '.' + rkey + '.' + s.id;
+    const o = { u: s.url, k: rkey, i: s.id, n: DB.event.name || '' };
     const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return new URL('ver.html', location.href).href.split('#')[0] + '#EVR.' + b64;
+    return base + '#EVR.' + b64;
   },
 
   // Otro dispositivo: crea un evento local enlazado y descarga todo
@@ -119,6 +126,7 @@ const Sync = {
     DB.createEvent(Safe.text(o.n, 100) || 'Evento compartido');
     const st = this._newState(o.u, String(o.k), o.i, o.r === 'c' ? '' : String(o.c || ''), o.r === 'c' ? '' : String(o.l || ''));
     st.role = o.r === 'c' ? 'collab' : 'admin';
+    if (o.p) st.persona = Safe.text(o.p, 40);
     DB.load().sync = st;
     try { localStorage.setItem('eventos_pwa_act_seen_' + DB.activeEventId, String(Date.now())); } catch (e) {}
     st.evHash = DB._evHash();   // el nombre por defecto local NO debe pisar el del evento remoto
@@ -152,6 +160,44 @@ const Sync = {
     DB.save({ noStamp: true });
     this._setState('ok', '');
     this.syncNow(true);
+  },
+
+  // ---- Personas con clave propia (script v5). Solo el administrador. ----
+  async _adminOp(body) {
+    const s = this.cfg();
+    if (!s || s.role === 'collab') throw new Error('Solo el administrador puede gestionar personas.');
+    if (!navigator.onLine) throw new Error('Sin conexión.');
+    let r;
+    try { r = await this._fetchJson(s, JSON.stringify(Object.assign({ key: s.key, id: s.id }, body))); }
+    catch (e) { throw new Error('No se pudo comprobar con el script (¿hay internet?).'); }
+    if (!r.ok) throw new Error(r.error || 'Error del script');
+    if ((Number(r.v) || 0) < 5) throw new Error('Tu script es anterior a la versión 5. Actualízalo (Copiar código del script) para usar claves personales.');
+    return r;
+  },
+  async listPersonas() {
+    const r = await this._adminOp({ op: 'p.list' });
+    const s = this.cfg();
+    return (r.personas || []).map(p => Object.assign({}, p, { code: (s.pcodes || {})[p.pid] || '' }));
+  },
+  async addPersona(nombre, rol) {
+    nombre = Safe.text(nombre, 40);
+    if (!nombre) throw new Error('Escribe el nombre de la persona.');
+    if (rol !== 'colab' && rol !== 'lectura') throw new Error('Elige el rol.');
+    const s = this.cfg();
+    const pkey = Safe.randomKey(24);
+    const r = await this._adminOp({ op: 'p.add', nombre, rol, pkey });
+    let code;
+    if (rol === 'lectura') code = this._viewLinkWith(s, pkey);
+    else code = 'EV2.' + btoa(unescape(encodeURIComponent(JSON.stringify({ u: s.url, i: s.id, n: DB.event.name || '', r: 'c', k: pkey, p: nombre }))));
+    const cur = DB.load().sync;
+    if (!cur.pcodes) cur.pcodes = {};
+    cur.pcodes[r.pid] = code;                 // solo queda en este dispositivo (el servidor guarda únicamente el hash)
+    DB.save({ noStamp: true });
+    return { pid: r.pid, code };
+  },
+  async personaOp(op, pid) {
+    await this._adminOp({ op, pid });
+    if (op === 'p.del') { const cur = DB.load().sync; if (cur.pcodes) { delete cur.pcodes[pid]; DB.save({ noStamp: true }); } }
   },
 
   disable() {
@@ -266,6 +312,7 @@ const Sync = {
       this._keyBad = false;
       cur.srvV = Number(json.v) || 1;
       if (json.role === 'colab' && cur.role !== 'collab') cur.role = 'collab';
+      if (json.who) cur.persona = Safe.text(json.who, 40); else if (cur.persona && json.role === 'admin') delete cur.persona;
       let deniedN = 0;
       (json.denied || []).forEach(k => { if (typeof k === 'string') { delete cur.tomb[k]; delete cur.pending[k]; deniedN++; } });
       const firstPull = !cur.since;

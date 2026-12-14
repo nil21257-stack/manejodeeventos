@@ -1,16 +1,21 @@
 /** @OnlyCurrentDoc */
-// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 4
+// Manejo de eventos — servidor de sincronización (Google Apps Script) · versión 5
 // 1) Reemplaza las TRES claves de abajo por las que genera la app (botón "Generar claves" → "Copiar las líneas de claves").
 //    Cada clave debe tener al menos 16 caracteres. La de colaborador NO puede eliminar nada.
 //    La de lectura (opcional) solo puede VER: nombre, mesa y si llegó (sin teléfonos, correos, notas ni historial).
 // 2) Implementar > Nueva implementación > Aplicación web.  Ejecutar como: Yo  |  Quién tiene acceso: Cualquier persona.
 // 3) Copia la URL (termina en /exec) y pégala en la app.
+// v5: además de estas claves compartidas, el administrador puede crear CLAVES PERSONALES desde la app (🔄 → 👥 Personas).
+//     Cada persona tiene su nombre y su rol (colaborador o solo lectura), queda ligada a UN evento y se puede revocar sin tocar a las demás.
+//     Se guardan en la pestaña "personas" de esta hoja (solo el HASH de la clave, nunca la clave).
 // Para actualizar este script: Implementar > Administrar implementaciones > ✏️ > Versión: Nueva versión.
 const CLAVE_ADMIN = 'CAMBIA-CLAVE-ADMIN';
 const CLAVE_COLAB = 'CAMBIA-CLAVE-COLAB';
 const CLAVE_LECTURA = 'CAMBIA-CLAVE-LECTURA';
 
-const VERSION = 4;
+const VERSION = 5;
+const HOJA_PERSONAS = 'personas';
+const MAX_PERSONAS = 60;
 const MAX_RECS = 5000;            // registros por petición
 const MAX_BODY = 4000000;         // caracteres por petición
 const MAX_FALLOS = 20;            // intentos con clave incorrecta antes de pausar
@@ -35,7 +40,98 @@ function reducir_(t, j) {
   return null;
 }
 
+function hash_(k) {
+  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(k), Utilities.Charset.UTF_8);
+  return b.map(x => ('0' + (x & 255).toString(16)).slice(-2)).join('');
+}
 function claveValida_(k) { return typeof k === 'string' && k.length >= 16 && !/^CAMBIA/i.test(k); }
+
+// Busca una clave personal (por hash). Usa la memoria rápida para no abrir la hoja en cada revisión.
+function persona_(cache, key) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9]{20,64}$/.test(key)) return null;
+  const h = hash_(key);
+  const c = cache.get('p_' + h);
+  if (c !== null) {
+    if (c === '-') return null;
+    try { return JSON.parse(c); } catch (err) { /* sigue y relee la hoja */ }
+  }
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_PERSONAS);
+  let found = null;
+  if (sh && sh.getLastRow() > 1) {
+    const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][2]) === h && String(vals[i][5]) === 'activo') {
+        found = { pid: String(vals[i][0]), n: String(vals[i][1]), r: String(vals[i][3]), e: String(vals[i][4]) };
+        break;
+      }
+    }
+  }
+  cache.put('p_' + h, found ? JSON.stringify(found) : '-', found ? 21600 : 300);
+  return found;
+}
+
+// Administración de personas (solo con la clave de administrador)
+function personasOp_(req, cache) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sh = ss.getSheetByName(HOJA_PERSONAS);
+    if (!sh) {
+      sh = ss.insertSheet(HOJA_PERSONAS);
+      sh.getRange(1, 1, 1, 7).setValues([['id', 'nombre', 'hash', 'rol', 'evento', 'estado', 'creado']]);
+      sh.setFrozenRows(1);
+    }
+    const last = sh.getLastRow();
+    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 7).getValues() : [];
+    const ev = String(req.id);
+    const guardar = () => { const r = sh.getRange(2, 1, vals.length, 7); r.setNumberFormat('@'); r.setValues(vals); };
+    if (req.op === 'p.list') {
+      const list = vals.filter(r => String(r[4]) === ev).map(r => ({
+        pid: String(r[0]), n: String(r[1]), r: String(r[3]), estado: String(r[5]), creado: Number(r[6]) || 0,
+        visto: Number(cache.get('seen_' + r[0])) || 0
+      }));
+      return out({ ok: true, v: VERSION, role: 'admin', personas: list });
+    }
+    if (req.op === 'p.add') {
+      const nombre = String(req.nombre || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+      const rolP = req.rol === 'lectura' ? 'lectura' : (req.rol === 'colab' ? 'colab' : '');
+      const pk = String(req.pkey || '');
+      if (!nombre) return out({ ok: false, error: 'Falta el nombre de la persona' });
+      if (!rolP) return out({ ok: false, error: 'Rol inválido' });
+      if (!/^[A-Za-z0-9]{20,64}$/.test(pk) || pk === CLAVE_ADMIN || pk === CLAVE_COLAB || pk === CLAVE_LECTURA) return out({ ok: false, error: 'Clave personal inválida' });
+      if (vals.length >= MAX_PERSONAS) return out({ ok: false, error: 'Límite de personas alcanzado (' + MAX_PERSONAS + '). Elimina las que ya no uses.' });
+      const h = hash_(pk);
+      if (vals.some(r => String(r[2]) === h)) return out({ ok: false, error: 'Esa clave ya existe' });
+      if (vals.some(r => String(r[4]) === ev && String(r[5]) === 'activo' && String(r[1]).toLowerCase() === nombre.toLowerCase())) return out({ ok: false, error: 'Ya hay una persona activa con ese nombre en este evento' });
+      const pid = 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+      vals.push([pid, nombre, h, rolP, ev, 'activo', Date.now()]);
+      guardar();
+      cache.remove('p_' + h);
+      return out({ ok: true, v: VERSION, role: 'admin', pid: pid });
+    }
+    if (req.op === 'p.revoke' || req.op === 'p.restore' || req.op === 'p.del') {
+      const pid = String(req.pid || '');
+      const i = vals.findIndex(r => String(r[0]) === pid && String(r[4]) === ev);
+      if (i < 0) return out({ ok: false, error: 'Persona no encontrada' });
+      cache.remove('p_' + vals[i][2]);              // el efecto es inmediato
+      if (req.op === 'p.del') {
+        vals.splice(i, 1);
+        sh.getRange(2, 1, vals.length + 1, 7).clearContent();
+        if (vals.length) guardar();
+      } else {
+        vals[i][5] = req.op === 'p.revoke' ? 'revocado' : 'activo';
+        guardar();
+      }
+      return out({ ok: true, v: VERSION, role: 'admin' });
+    }
+    return out({ ok: false, error: 'Operación desconocida' });
+  } catch (err) {
+    return out({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 function doPost(e) {
   const cache = CacheService.getScriptCache();
@@ -57,12 +153,26 @@ function doPost(e) {
   if (req.key === CLAVE_ADMIN) rol = 'admin';
   else if (req.key === CLAVE_COLAB) rol = 'colab';
   else if (claveValida_(CLAVE_LECTURA) && CLAVE_LECTURA !== CLAVE_ADMIN && CLAVE_LECTURA !== CLAVE_COLAB && req.key === CLAVE_LECTURA) rol = 'lectura';
+  let quien = '';
+  if (!rol) {
+    const p = persona_(cache, req.key);
+    if (p) {
+      if (p.e !== '*' && p.e !== String(req.id)) return out({ ok: false, error: 'Esta clave personal no es válida para este evento' });
+      rol = p.r === 'lectura' ? 'lectura' : 'colab';
+      quien = p.n;
+      cache.put('seen_' + p.pid, String(Date.now()), 21600);
+    }
+  }
   if (!rol) {
     const f = fallos_(cache);
     cache.put('bad', (f.n + 1) + '|' + f.t, PAUSA_SEG);
     return out({ ok: false, error: 'Clave incorrecta' });
   }
   if (!req.id || !/^[A-Za-z0-9_\-]{1,64}$/.test(String(req.id))) return out({ ok: false, error: 'Falta el id del evento' });
+  if (req.op) {
+    if (rol !== 'admin') return out({ ok: false, error: 'Solo el administrador puede gestionar personas' });
+    return personasOp_(req, cache);
+  }
   const name = 'sync_' + String(req.id);
   // SOLO LECTURA: el servidor ignora cualquier escritura que llegue con esta clave
   const recsIn = rol === 'lectura' ? [] : (Array.isArray(req.recs) ? req.recs : []);
@@ -73,7 +183,11 @@ function doPost(e) {
   const since0 = Number(req.since) || 0;
   if (since0 > 0 && !recsIn.length) {
     const lc = cache.get('lc_' + name);
-    if (lc !== null && Number(lc) <= since0) return out({ ok: true, v: VERSION, role: rol, now: since0, recs: [] });
+    if (lc !== null && Number(lc) <= since0) {
+      const fr = { ok: true, v: VERSION, role: rol, now: since0, recs: [] };
+      if (quien) fr.who = quien;
+      return out(fr);
+    }
   }
 
   const lock = LockService.getScriptLock();
@@ -106,6 +220,8 @@ function doPost(e) {
       u = Math.min(u, now + ADELANTO_MAX);
       const key = r.t + ':' + rid;
       const i = index[key];
+      // Con clave personal, el servidor pone el nombre real en el historial (el dispositivo no puede inventarlo)
+      if (quien && r.t === 'l' && r.j && typeof r.j === 'object') r.j.who = quien.slice(0, 30);
 
       // ROL REAL: la clave de colaborador no puede eliminar. El servidor conserva el registro y se lo devuelve.
       if (r.d && rol !== 'admin') {
@@ -158,6 +274,7 @@ function doPost(e) {
       }
     });
     const resp = { ok: true, v: VERSION, role: rol, now: now, recs: recs };
+    if (quien) resp.who = quien;
     if (denied.length) resp.denied = denied;
     return out(resp);
   } catch (err) {
