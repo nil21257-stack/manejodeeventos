@@ -95,9 +95,13 @@
         <button id="btnSalonArrange" class="btn-ghost" type="button">✋ Acomodar mesas</button>
         <button id="btnSalonReset" class="btn-ghost hidden" type="button">Orden automático</button>
       </div>
+      <label class="salon-size">Tamaño de mesas
+        <input id="salonScale" type="range" min="40" max="120" step="5" value="100" aria-label="Tamaño de las mesas en el salón">
+        <span id="salonScaleVal">100%</span>
+      </label>
       <div class="salon-legend"><span><i class="lg empty"></i>vacía</span><span><i class="lg partial"></i>con lugares</span><span><i class="lg full"></i>llena</span><span><i class="lg over"></i>sobrecupo</span></div>
       <div id="salonWrap" class="salon-wrap"></div>
-      <p class="hint">Toca una mesa para ver y mover a sus invitados. Con "Acomodar mesas" puedes arrastrarlas para que se parezcan a tu salón.</p>
+      <p class="hint">Toca una mesa para ver y mover a sus invitados. Con "Acomodar mesas" puedes arrastrarlas para que se parezcan a tu salón. Con "Tamaño de mesas" las encoges para que quepan más por fila; el tamaño se guarda en este dispositivo. Las mesas que ya moviste a mano conservan su lugar: toca "Orden automático" para repartirlas con el tamaño nuevo.</p>
     </div>
     <p id="emptyTables" class="empty-state hidden">
       Todavía no hay mesas ni filas creadas.<br>Impórtalas desde tu lista o agrega una manualmente.
@@ -331,6 +335,9 @@
     <h3>Actividad</h3>
     <label class="switch-row"><input type="checkbox" id="optActBadge"><span>Mostrar contador en el botón 📜</span></label>
     <label class="switch-row"><input type="checkbox" id="optActToasts"><span>Avisos emergentes de cambios de otros</span></label>
+    <label class="act-filter">Persona
+      <select id="actWho"><option value="">Todas</option></select>
+    </label>
     <div id="activityList" class="activity-list"></div>
     <div class="modal-actions"><button id="btnCloseActivity" class="btn-ghost">Cerrar</button></div>
   </div>

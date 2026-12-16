@@ -164,9 +164,20 @@ window.Extras = (() => {
   // =============== Plano del salón ===============
   let salonMode = false;   // false = tarjetas, true = salón
   let arrange = false;
-  const COLS = 3, D = 0.24, CELL_H = 0.36;
-
-  function defaultPos(i) { return { x: ((i % COLS) + 0.5) / COLS, y: (Math.floor(i / COLS) + 0.5) * CELL_H }; }
+  const BASE_D = 0.24;   // diámetro de una mesa al 100 % (fracción del ancho del salón)
+  const scaleKey = () => 'eventos_pwa_salon_scale_' + DB.activeEventId;
+  function salonScale() {
+    let v = 100;
+    try { v = Number(localStorage.getItem(scaleKey())) || 100; } catch (e) {}
+    return Math.min(120, Math.max(40, v)) / 100;
+  }
+  // Acomodo automático: cuántas mesas caben por fila depende del tamaño elegido
+  function gridFor(D, hasFila) {
+    const unit = D * (hasFila ? 1.275 : 1.18);
+    const cols = Math.max(1, Math.floor(1 / unit));
+    return { cols, cellH: D * 1.5 };
+  }
+  function defaultPos(i, g) { return { x: ((i % g.cols) + 0.5) / g.cols, y: (Math.floor(i / g.cols) + 0.5) * g.cellH }; }
 
   function renderSalon() {
     $('#tablesFloor').classList.toggle('hidden', salonMode);
@@ -176,14 +187,21 @@ window.Extras = (() => {
     if (!salonMode) return;
     const wrap = $('#salonWrap');
     const W = wrap.clientWidth || 340;
+    const sc = salonScale();
+    const D = BASE_D * sc;
+    const dpx = D * W;                       // diámetro real en píxeles
     const tables = DB.tables.slice().sort((a, b) => natural(a.name, b.name));
+    const g = gridFor(D, tables.some(t => t.tipo === 'fila'));
+    $('#salonScale').value = String(Math.round(sc * 100));
+    $('#salonScaleVal').textContent = Math.round(sc * 100) + '%';
+    wrap.style.setProperty('--chair', Math.max(5, Math.min(9, dpx / 9)) + 'px');
     wrap.innerHTML = '';
     wrap.classList.toggle('arranging', arrange);
     $('#btnSalonArrange').textContent = arrange ? '✔ Listo' : '✋ Acomodar mesas';
-    $('#btnSalonReset').classList.toggle('hidden', !arrange);
+    $('#btnSalonReset').classList.toggle('hidden', !(arrange || tables.some(t => t.x != null && t.y != null)));
     let maxY = 0;
     tables.forEach((t, i) => {
-      const pos = (t.x != null && t.y != null) ? { x: t.x, y: t.y } : defaultPos(i);
+      const pos = (t.x != null && t.y != null) ? { x: t.x, y: t.y } : defaultPos(i, g);
       maxY = Math.max(maxY, pos.y);
       const gs = DB.guestsInTable(t.name);
       const occ = gs.length;
@@ -198,9 +216,14 @@ window.Extras = (() => {
       node.style.left = (pos.x * 100) + '%';
       node.style.top = (pos.y * W) + 'px';
       if (isFila) node.style.height = (D * 0.62 * W) + 'px'; else node.style.aspectRatio = '1';
-      node.appendChild(el('div', 'st-name', t.name));
+      // Mesas pequeñas: textos más chicos o solo el número (el detalle se ve al tocarla)
+      const tiny = !isFila && dpx < 56, small = !isFila && dpx < 80;
+      if (tiny) node.classList.add('tiny'); else if (small) node.classList.add('small');
+      const m = String(t.name).match(/\d+/);
+      node.appendChild(el('div', 'st-name', tiny ? (m ? m[0] : String(t.name).slice(0, 3)) : t.name));
       node.appendChild(el('div', 'st-occ', cap != null ? `${occ}/${cap}` : `${occ}`));
-      if (arrived) node.appendChild(el('div', 'st-arr', `✓${arrived}`));
+      if (arrived && !small) node.appendChild(el('div', 'st-arr', `✓${arrived}`));
+      node.title = `${t.name}: ${occ}${cap != null ? '/' + cap : ''}${arrived ? ' · llegaron ' + arrived : ''}`;
       if (!isFila) {
         const n = Math.min(cap != null ? cap : occ, 16);
         for (let k = 0; k < n; k++) {
@@ -212,12 +235,12 @@ window.Extras = (() => {
         }
       }
       wrap.appendChild(node);
-      attachInteraction(node, t, W);
+      attachInteraction(node, t, W, D);
     });
-    wrap.style.height = Math.max((maxY + CELL_H * 0.6) * W, 200) + 'px';
+    wrap.style.height = Math.max((maxY + g.cellH * 0.6) * W, 200) + 'px';
   }
 
-  function attachInteraction(node, t, W) {
+  function attachInteraction(node, t, W, D) {
     let startX = 0, startY = 0, moved = false, dragging = false, baseL = 0, baseT = 0;
     node.addEventListener('pointerdown', e => {
       if (!arrange) return;
@@ -240,8 +263,9 @@ window.Extras = (() => {
       dragging = false;
       node.classList.remove('dragging');
       if (moved) {
-        const x = Math.min(0.92, Math.max(0.08, node.offsetLeft / W));
-        const y = Math.max(0.12, node.offsetTop / W);
+        const lo = Math.min(0.08, D * 0.5);
+        const x = Math.min(1 - lo, Math.max(lo, node.offsetLeft / W));
+        const y = Math.max(D * 0.5, node.offsetTop / W);
         DB.setTablePos(t.id, x, y);
         renderSalon();
       }
@@ -338,7 +362,7 @@ window.Extras = (() => {
     ['Primeros pasos', `<p>1. Crea o importa tu lista de invitados (pestaña <b>Importar</b>).<br>2. Revisa las mesas/filas en la pestaña <b>Mesas/Filas</b>.<br>3. El día del evento usa el <b>✅ Modo recepción</b> para marcar llegadas.</p><p>Todo se guarda en tu dispositivo y funciona sin internet una vez instalada la app.</p>`],
     ['Importar invitados', `<p>Desde <b>Importar</b> puedes traer la lista de: Excel/CSV, PDF con texto seleccionable, una foto (cámara o galería, con lectura de texto), pegando texto, o Google Sheets/Forms.</p><p>Antes de confirmar verás una vista previa editable. Marca <b>Reemplazar lista actual</b> si no quieres sumar a lo que ya tienes. Formatos de texto que entiende: "Nombre, Mesa 3", "Nombre - 3", columnas Nombre | Mesa, o secciones "MESA 1" con los nombres debajo.</p>`],
     ['Invitados', `<p>Toca un invitado para editarlo (título, mesa/fila, categoría, nota, correo, WhatsApp, acompañante). Toca el <b>círculo</b> de la izquierda para marcar que llegó. Usa el buscador (no distingue acentos) y los filtros Todos / Llegaron / Faltan. <b>Seleccionar</b> permite borrar varios a la vez.</p><p>Si un invitado trae acompañante, la app crea una fila vinculada que se mueve junto a él.</p><p>Tras borrar o mover aparece <b>Deshacer</b> unos segundos.</p>`],
-    ['Mesas y filas', `<p>Una <b>mesa</b> es redonda con capacidad; una <b>fila</b> tiene asientos numerados. Toca una para ver sus invitados, buscarlos, moverlos o compartirlos. Si una mesa está llena, la app avisa.</p><p>En <b>Salón</b> ves las mesas dibujadas con colores: gris vacía, dorado con lugares, verde llena, rojo con sobrecupo. Con <b>Acomodar mesas</b> las arrastras para que se parezcan a tu salón.</p>`],
+    ['Mesas y filas', `<p>Una <b>mesa</b> es redonda con capacidad; una <b>fila</b> tiene asientos numerados. Toca una para ver sus invitados, buscarlos, moverlos o compartirlos. Si una mesa está llena, la app avisa.</p><p>En <b>Salón</b> ves las mesas dibujadas con colores: gris vacía, dorado con lugares, verde llena, rojo con sobrecupo. Con <b>Acomodar mesas</b> las arrastras para que se parezcan a tu salón.</p><p>El control <b>Tamaño de mesas</b> las encoge o agranda todas a la vez para que quepan más por fila (se guarda en este dispositivo). Las que ya acomodaste a mano conservan su lugar; <b>Orden automático</b> las reparte de nuevo con el tamaño elegido.</p>`],
     ['Modo recepción', `<p>Pensado para la puerta. Escribe el nombre, toca <b>Llegó</b> y la búsqueda se limpia sola para el siguiente. Los que faltan salen primero, y arriba ves el avance. También muestra la mesa y la nota de cada invitado.</p>`],
     ['Estadísticas', `<p>En la pantalla de Invitados, toca <b>📊 Estadísticas</b>: llegadas por hora, por categoría y por mesa, mesas con lugares libres y la lista de quién falta.</p>`],
     ['Sincronizar dispositivos', `<p>Botón <b>🔄</b>: permite usar la misma lista en varios celulares mediante un script gratis de tu cuenta de Google. El primer dispositivo activa la sincronización y copia un código; los demás se unen pegándolo. Hay rol administrador (puede borrar) y colaborador (no puede; el servidor también se lo impide).</p><p>El botón <b>📜</b> muestra la actividad (quién hizo qué y cuándo). Funciona también sin sincronizar: en ese caso solo muestra lo hecho en este dispositivo. Al quitar la llegada de un invitado, la app pide confirmación y deja escribir una nota que queda en la actividad.</p><p>Sin internet todo sigue funcionando; al reconectar se ponen al día. El puntito del botón: verde = al día, amarillo = sincronizando, rojo = error, gris = sin conexión.</p>`],
@@ -403,6 +427,12 @@ Al enviarnos tus datos aceptas este uso.</pre><button class="btn-ghost full" typ
     $('#segCards').addEventListener('click', () => { salonMode = false; arrange = false; renderSalon(); });
     $('#segSalon').addEventListener('click', () => { salonMode = true; renderSalon(); });
     $('#btnSalonArrange').addEventListener('click', () => { arrange = !arrange; renderSalon(); });
+    let scaleRaf = 0;
+    $('#salonScale').addEventListener('input', e => {
+      try { localStorage.setItem(scaleKey(), String(e.target.value)); } catch (er) {}
+      cancelAnimationFrame(scaleRaf);
+      scaleRaf = requestAnimationFrame(() => renderSalon());
+    });
     $('#btnSalonReset').addEventListener('click', () => {
       if (confirm('¿Volver al orden automático de las mesas en el salón?')) { DB.clearTablePositions(); renderSalon(); }
     });

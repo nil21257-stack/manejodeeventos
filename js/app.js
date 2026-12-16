@@ -1637,20 +1637,65 @@
   }
   function renderActivity() {
     const list = $('#activityList');
-    const log = ((DB.load().sync || {}).log || []).slice().sort((a, b) => b.ts - a.ts);
+    const all = ((DB.load().sync || {}).log || []).slice().sort((a, b) => b.ts - a.ts);
+    // filtro por persona (se conserva la elección mientras exista en la lista)
+    const sel = $('#actWho');
+    const names = Array.from(new Set(all.map(e => e.who || 'Alguien'))).sort((a, b) => a.localeCompare(b, 'es'));
+    const prev = sel.value;
+    sel.textContent = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Todas'; sel.appendChild(o0);
+    names.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
+    sel.value = names.indexOf(prev) > -1 ? prev : '';
+    const log = sel.value ? all.filter(e => (e.who || 'Alguien') === sel.value) : all;
     list.innerHTML = '';
     if (!log.length) { list.innerHTML = '<p class="hint">Aún no hay actividad registrada.</p>'; return; }
-    log.slice(0, 150).forEach(e => {
-      const div = document.createElement('div');
-      div.className = 'activity-item';
-      const t = new Date(e.ts).toLocaleString('es-DO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      div.textContent = `${e.who || 'Alguien'} ${e.txt}`;
-      const sm = document.createElement('small');
-      sm.textContent = t;
-      div.appendChild(sm);
-      list.appendChild(div);
+    // agrupar por día (hora local)
+    const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+    const days = [];
+    const byKey = {};
+    log.forEach(e => {
+      const k = dayKey(e.ts);
+      if (!byKey[k]) { byKey[k] = { k, ts: e.ts, items: [] }; days.push(byKey[k]); }
+      byKey[k].items.push(e);
+    });
+    const todayK = dayKey(Date.now()), yestK = dayKey(Date.now() - 86400000);
+    days.forEach((day, idx) => {
+      const det = document.createElement('details');
+      det.className = 'act-day';
+      det.dataset.day = day.k;
+      det.open = day.k in actDayOpen ? actDayOpen[day.k] : idx === 0;   // por defecto solo el día más reciente
+      det.addEventListener('toggle', () => { actDayOpen[day.k] = det.open; });
+      const sum = document.createElement('summary');
+      const label = day.k === todayK ? 'Hoy' : day.k === yestK ? 'Ayer'
+        : new Date(day.ts).toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric', month: 'short' });
+      const llegadas = day.items.filter(e => /^marcó la llegada/.test(e.txt || '')).length;
+      const quitadas = day.items.filter(e => /^quitó la llegada/.test(e.txt || '')).length;
+      const elim = day.items.filter(e => /^eliminó/.test(e.txt || '')).length;
+      const otros = day.items.length - llegadas - quitadas - elim;
+      const parts = [];
+      if (llegadas) parts.push(llegadas + (llegadas === 1 ? ' llegada' : ' llegadas'));
+      if (quitadas) parts.push(quitadas + (quitadas === 1 ? ' llegada quitada' : ' llegadas quitadas'));
+      if (otros) parts.push(otros + (otros === 1 ? ' cambio' : ' cambios'));
+      if (elim) parts.push(elim + (elim === 1 ? ' eliminación' : ' eliminaciones'));
+      sum.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+      const sm0 = document.createElement('small');
+      sm0.textContent = parts.join(' · ');
+      sum.appendChild(sm0);
+      det.appendChild(sum);
+      day.items.forEach(e => {
+        const div = document.createElement('div');
+        div.className = 'activity-item';
+        div.textContent = `${e.who || 'Alguien'} ${e.txt}`;
+        const sm = document.createElement('small');
+        sm.textContent = new Date(e.ts).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' });
+        div.appendChild(sm);
+        det.appendChild(div);
+      });
+      list.appendChild(det);
     });
   }
+  const actDayOpen = {};   // días abiertos/cerrados por el usuario (mientras la app está abierta)
+  $('#actWho').addEventListener('change', () => renderActivity());
   // ---- Contador de cambios nuevos y opciones de actividad (guardadas en este dispositivo) ----
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };

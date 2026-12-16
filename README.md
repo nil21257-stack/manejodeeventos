@@ -93,6 +93,9 @@ pediste.
 ### Personas con acceso (v47, script v5)
 En 🔄 → 👥 Personas con acceso, el administrador crea una clave por persona (colaborador o solo lectura), ligada a un evento. El script guarda solo el hash en la pestaña `personas`; el nombre en el historial lo pone el servidor; revocar es inmediato y no afecta a los demás. Las claves compartidas anteriores siguen funcionando. Para actualizar: pegar el script nuevo y crear una nueva versión de la implementación.
 
+### Salón e historial (v50)
+Control "Tamaño de mesas" (40–120 %) en el plano del salón: al encoger, caben más mesas por fila en el orden automático; se guarda por evento en el dispositivo. El historial de actividad se agrupa por día (Hoy abierto, resumen por día, filtro por persona).
+
 ### Códigos de un solo uso (v49, script v6)
 El código de una persona colaboradora se canjea: en su primera conexión el dispositivo genera una clave propia y el código original deja de servir (un reenvío no entra). Sin abrir, vence a las 48 h. 🔁 Nuevo código lo vuelve a emitir. Los accesos de solo lectura no se canjean. Con script v5 todo sigue como antes (sin canje).
 
